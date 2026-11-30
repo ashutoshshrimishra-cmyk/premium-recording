@@ -551,3 +551,144 @@ html.toolbar-view #root {
 .tb-font {
   font-size: 13.5px;
 }
+
+/* Round (radial) panel. On Windows the window is clipped to the circle and the popover. */
+.tb-root--round {
+  flex-direction: row;
+}
+
+.tb-root--round-left {
+  flex-direction: row-reverse;
+}
+
+.tb-round {
+  position: relative;
+  flex: none;
+}
+
+.tb-round__ring {
+  display: block;
+}
+
+.tb-round__bg {
+  fill: #1b1c20;
+}
+
+.tb-round__seg {
+  cursor: pointer;
+  fill: #24262c;
+  outline: none;
+  stroke: #1b1c20;
+  stroke-width: 1;
+}
+
+.tb-round__seg:hover {
+  fill: #2e3037;
+}
+
+.tb-round__seg[aria-pressed='true'] {
+  fill: #3a3f63;
+}
+
+.tb-round__seg[aria-disabled='true'] {
+  cursor: default;
+  fill: #202227;
+}
+
+.tb-round__seg--danger,
+.tb-round__seg--danger[aria-disabled='true'] {
+  fill: #e5334f;
+}
+
+.tb-round__seg--danger:hover {
+  fill: #ff4766;
+}
+
+.tb-round__seg:focus-visible {
+  stroke: #7c8cff;
+  stroke-width: 2;
+}
+
+.tb-round__icon {
+  color: #e6e7eb;
+  pointer-events: none;
+}
+
+.tb-round__icon text {
+  fill: currentColor;
+  font-size: 9.5px;
+}
+
+.tb-round__icon[data-disabled] {
+  color: #5d606a;
+}
+
+.tb-round__hub {
+  fill: #15161a;
+  stroke: #343741;
+}
+
+.tb-round__drag {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 8px;
+  color: #9b9da6;
+  font-size: 10px;
+  font-weight: 600;
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+
+.tb-round__options {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: #2a2c33;
+  color: #d7d9e0;
+  -webkit-app-region: no-drag;
+}
+
+.tb-round__options[aria-pressed='true'] {
+  background: #343744;
+  color: #fff;
+}
+
+.tb-round-pop {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #2f3138;
+  background: #1b1c20;
+}
+
+.tb-round-pop .tb-docks {
+  display: flex;
+  padding: 0;
+}
+
+.tb-round-pop .tb-options--side {
+  min-height: 0;
+}
+
+/* The round popover is small: shape and pen type chips show icons only (tooltips keep names). */
+.tb-round-pop .tb-group[aria-label='Drawing shape'] .tb-chip,
+.tb-round-pop .tb-group[aria-label='Pen type'] .tb-chip {
+  min-width: 30px;
+  justify-content: center;
+  padding: 0 7px;
+}
+
+.tb-round-pop .tb-group[aria-label='Drawing shape'] .tb-chip span,
+.tb-round-pop .tb-group[aria-label='Pen type'] .tb-chip span {
+  display: none;
+}

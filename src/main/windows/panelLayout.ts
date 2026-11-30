@@ -1,4 +1,20 @@
-export type PanelDock = 'right' | 'left' | 'top' | 'bottom'
+import { ROUND_POPOVER_GAP, ROUND_POPOVER_WIDTH, ROUND_SIZE } from '../../shared/roundPanel'
+
+export type PanelDock = 'right' | 'left' | 'top' | 'bottom' | 'round'
+export type RoundSide = 'left' | 'right'
+
+export const PANEL_DOCKS: readonly PanelDock[] = ['right', 'left', 'top', 'bottom', 'round']
+export const DEFAULT_PANEL_DOCK: PanelDock = 'right'
+
+/**
+ * Reads the saved panel layout. Values saved by older versions (the four docks) load unchanged;
+ * anything unknown or corrupt falls back to the default right dock.
+ */
+export function parseStoredDock(value: unknown): PanelDock {
+  return typeof value === 'string' && (PANEL_DOCKS as readonly string[]).includes(value)
+    ? (value as PanelDock)
+    : DEFAULT_PANEL_DOCK
+}
 
 export interface Rect {
   x: number
@@ -49,6 +65,11 @@ export function resolveDisplay<T extends { id: number }>(
 
 /** Panel size for a dock. Vertical docks are narrow and tall, horizontal docks are wide and short. */
 export function panelSize(dock: PanelDock, expanded: boolean, workArea: Rect): Rect {
+  if (dock === 'round') {
+    // The collapsed round panel is a square around the circle; roundBounds adds the popover.
+    const size = Math.min(ROUND_SIZE, workArea.width, workArea.height)
+    return { x: 0, y: 0, width: size, height: size }
+  }
   if (dock === 'left' || dock === 'right') {
     return {
       x: 0,
@@ -80,6 +101,9 @@ export function dockBounds(
     y = workArea.y + (workArea.height - height) / 2
   } else if (dock === 'left') {
     x = workArea.x + PANEL_MARGIN
+    y = workArea.y + (workArea.height - height) / 2
+  } else if (dock === 'round') {
+    x = workArea.x + (workArea.width - width) / 2
     y = workArea.y + (workArea.height - height) / 2
   } else if (dock === 'top') {
     x = workArea.x + (workArea.width - width) / 2
@@ -145,4 +169,101 @@ export function resizeKeepingEdge(bounds: Rect, width: number, dock: PanelDock):
 export function resizeHeightKeepingEdge(bounds: Rect, height: number, dock: PanelDock): Rect {
   const y = dock === 'bottom' ? bounds.y + bounds.height - height : bounds.y
   return { ...bounds, y, height }
+}
+
+/** Extra width of the round panel while its options popover is open. */
+export const ROUND_POPOVER_EXTRA = ROUND_POPOVER_GAP + ROUND_POPOVER_WIDTH
+
+/** Top-left corner of the circle inside the round panel window bounds. */
+export function roundCircleOrigin(
+  bounds: Rect,
+  side: RoundSide,
+  expanded: boolean
+): { x: number; y: number } {
+  return {
+    x: expanded && side === 'left' ? bounds.x + ROUND_POPOVER_EXTRA : bounds.x,
+    y: bounds.y
+  }
+}
+
+/** Puts the circle of a panel at `bounds` (any layout) centered on the same point. */
+export function roundOriginFromCenter(bounds: Rect): { x: number; y: number } {
+  return {
+    x: Math.round(bounds.x + bounds.width / 2 - ROUND_SIZE / 2),
+    y: Math.round(bounds.y + bounds.height / 2 - ROUND_SIZE / 2)
+  }
+}
+
+/**
+ * Window bounds of the round panel with its circle at `circle`. The circle is kept inside the
+ * work area. An open popover goes to the right of the circle when it fits, otherwise to the left,
+ * so the circle does not move when the popover opens or closes.
+ */
+export function roundBounds(
+  circle: { x: number; y: number },
+  expanded: boolean,
+  workArea: Rect
+): { bounds: Rect; side: RoundSide } {
+  const size = Math.min(ROUND_SIZE, workArea.width, workArea.height)
+  const cx = clamp(circle.x, workArea.x, workArea.x + workArea.width - size)
+  const cy = clamp(circle.y, workArea.y, workArea.y + workArea.height - size)
+  if (!expanded) return { bounds: { x: cx, y: cy, width: size, height: size }, side: 'right' }
+  const roomRight = workArea.x + workArea.width - (cx + size)
+  const roomLeft = cx - workArea.x
+  const side: RoundSide =
+    roomRight >= ROUND_POPOVER_EXTRA
+      ? 'right'
+      : roomLeft >= ROUND_POPOVER_EXTRA
+        ? 'left'
+        : roomRight >= roomLeft
+          ? 'right'
+          : 'left'
+  const width = Math.min(size + ROUND_POPOVER_EXTRA, workArea.width)
+  const x = side === 'right' ? cx : cx - ROUND_POPOVER_EXTRA
+  return {
+    bounds: {
+      x: clamp(x, workArea.x, workArea.x + workArea.width - width),
+      y: cy,
+      width,
+      height: size
+    },
+    side
+  }
+}
+
+/**
+ * Horizontal strips that cover a circle of diameter `size` at (offsetX, offsetY). Rows with the
+ * same extent are merged. Used as the window shape, so clicks outside the circle reach the desktop.
+ */
+export function circleShapeRects(size: number, offsetX = 0, offsetY = 0): Rect[] {
+  const r = size / 2
+  const rects: Rect[] = []
+  for (let row = 0; row < size; row++) {
+    const dy = row + 0.5 - r
+    const half = Math.sqrt(Math.max(0, r * r - dy * dy))
+    const left = Math.floor(r - half)
+    const right = Math.ceil(r + half)
+    const last = rects[rects.length - 1]
+    if (last && last.x === offsetX + left && last.width === right - left) {
+      last.height += 1
+    } else {
+      rects.push({ x: offsetX + left, y: offsetY + row, width: right - left, height: 1 })
+    }
+  }
+  return rects
+}
+
+/** Window shape of the round panel in window coordinates: the circle, plus the open popover. */
+export function roundShapeRects(side: RoundSide, expanded: boolean, size = ROUND_SIZE): Rect[] {
+  if (!expanded) return circleShapeRects(size)
+  if (side === 'left') {
+    return [
+      { x: 0, y: 0, width: ROUND_POPOVER_WIDTH, height: size },
+      ...circleShapeRects(size, ROUND_POPOVER_EXTRA)
+    ]
+  }
+  return [
+    ...circleShapeRects(size),
+    { x: size + ROUND_POPOVER_GAP, y: 0, width: ROUND_POPOVER_WIDTH, height: size }
+  ]
 }

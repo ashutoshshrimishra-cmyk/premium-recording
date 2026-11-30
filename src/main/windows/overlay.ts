@@ -37,6 +37,11 @@ import {
   clampToDisplays,
   dockBounds,
   panelSize,
+  parseStoredDock,
+  roundBounds,
+  roundCircleOrigin,
+  roundOriginFromCenter,
+  roundShapeRects,
   resizeHeightKeepingEdge,
   resizeKeepingEdge,
   resolveDisplay,
@@ -44,11 +49,13 @@ import {
   PANEL_HORIZONTAL_EXPANDED_HEIGHT,
   PANEL_HORIZONTAL_HEIGHT,
   PANEL_TOOLS_WIDTH,
+  DEFAULT_PANEL_DOCK,
   type PanelDock,
-  type Rect
+  type Rect,
+  type RoundSide
 } from './panelLayout'
 
-const DEFAULT_DOCK: PanelDock = 'right'
+const DEFAULT_DOCK: PanelDock = DEFAULT_PANEL_DOCK
 
 interface PanelPrefs {
   dock: PanelDock
@@ -70,6 +77,10 @@ let screenshotDir: string | undefined
 let interactive = true
 let panelDock: PanelDock = DEFAULT_DOCK
 let panelExpanded = false
+/** Side of the round panel's options popover. Only meaningful while panelDock is 'round'. */
+let panelRoundSide: RoundSide = 'right'
+/** True after a window shape was set, so leaving the round layout restores the rectangle. */
+let panelShaped = false
 let panelStore: Store<PanelPrefs> | undefined
 let cursorTimer: ReturnType<typeof setTimeout> | undefined
 let lastCursor: CursorSample | undefined
@@ -273,13 +284,55 @@ function restorePanelBounds(display: Display, dock: PanelDock): Rect {
   return docked
 }
 
+/**
+ * Position that is saved for the panel. For the round panel this is the circle, so a popover
+ * that opened to the left does not shift the circle on the next start.
+ */
+function panelAnchor(bounds: Rect): { x: number; y: number } {
+  if (panelDock === 'round') return roundCircleOrigin(bounds, panelRoundSide, panelExpanded)
+  return { x: bounds.x, y: bounds.y }
+}
+
+/**
+ * Round layout: clips the window to the circle (and the open popover) so the corners are not
+ * drawn and clicks there reach the desktop. Other layouts get the plain rectangle back. Content
+ * protection is set on the window and is not affected by the shape.
+ */
+function applyPanelShape(win: BrowserWindow, bounds: Rect): void {
+  if (process.platform === 'darwin' || typeof win.setShape !== 'function') return
+  try {
+    if (panelDock === 'round') {
+      win.setShape(roundShapeRects(panelRoundSide, panelExpanded, bounds.height))
+      panelShaped = true
+    } else if (panelShaped) {
+      // An empty list makes the window rectangular again.
+      win.setShape([])
+      panelShaped = false
+    }
+  } catch (error) {
+    log('warn', 'Could not set the annotation panel shape', error)
+  }
+}
+
+/** Bounds of the round panel for its current circle, popover state and display. */
+function roundPanelBounds(current: Rect, expanded: boolean, fromLayout: PanelDock): Rect {
+  const circle =
+    fromLayout === 'round'
+      ? roundCircleOrigin(current, panelRoundSide, panelExpanded)
+      : roundOriginFromCenter(current)
+  const display = screen.getDisplayMatching(current)
+  const { bounds, side } = roundBounds(circle, expanded, display.workArea)
+  panelRoundSide = side
+  return bounds
+}
+
 function savePanelPrefsSoon(): void {
   if (panelSaveTimer) clearTimeout(panelSaveTimer)
   panelSaveTimer = setTimeout(() => {
     panelSaveTimer = undefined
     if (!isAlive(toolbarWindow)) return
     try {
-      const { x, y } = toolbarWindow.getBounds()
+      const { x, y } = panelAnchor(toolbarWindow.getBounds())
       getPanelStore().set({ dock: panelDock, x, y })
     } catch (error) {
       log('warn', 'Could not save the annotation panel position', error)
@@ -288,9 +341,10 @@ function savePanelPrefsSoon(): void {
 }
 
 async function openToolbarWindow(display: Display): Promise<void> {
-  const stored = getPanelStore().get('dock')
-  panelDock = stored === 'left' || stored === 'top' || stored === 'bottom' ? stored : DEFAULT_DOCK
+  panelDock = parseStoredDock(getPanelStore().get('dock'))
   panelExpanded = false
+  panelRoundSide = 'right'
+  panelShaped = false
   const bounds = restorePanelBounds(display, panelDock)
   const win = new BrowserWindow({
     ...bounds,
@@ -316,6 +370,7 @@ async function openToolbarWindow(display: Display): Promise<void> {
   const plan = panelProtectionPlan(process.platform, release())
   if (plan.protect) win.setContentProtection(true)
   log(plan.logLevel, plan.message)
+  applyPanelShape(win, bounds)
   win.on('closed', () => {
     if (toolbarWindow !== win) return
     toolbarWindow = undefined
@@ -343,7 +398,7 @@ export function raiseAnnotationPanel(): void {
 }
 
 export function getPanelLayout(): PanelLayout {
-  return { dock: panelDock, expanded: panelExpanded }
+  return { dock: panelDock, expanded: panelExpanded, roundSide: panelRoundSide }
 }
 
 /** Docks the panel to another edge and/or grows it for the options sections. */
@@ -355,7 +410,10 @@ export function setPanelLayout(request: { dock?: PanelDock; expanded?: boolean }
   const current = win.getBounds()
   const display = screen.getDisplayMatching(current)
   let next: Rect
-  if (nextDock !== panelDock) {
+  if (nextDock === 'round') {
+    // Switching to round centers the circle on the old panel; it stays inside the work area.
+    next = roundPanelBounds(current, nextExpanded, panelDock)
+  } else if (nextDock !== panelDock) {
     const size = panelSize(nextDock, nextExpanded, display.workArea)
     next = dockBounds(display.workArea, nextDock, size)
   } else if (nextExpanded !== panelExpanded && (nextDock === 'left' || nextDock === 'right')) {
@@ -369,7 +427,9 @@ export function setPanelLayout(request: { dock?: PanelDock; expanded?: boolean }
   }
   panelDock = nextDock
   panelExpanded = nextExpanded
+  if (nextDock !== 'round') panelRoundSide = 'right'
   win.setBounds(next)
+  applyPanelShape(win, next)
   win.moveTop()
   savePanelPrefsSoon()
   return getPanelLayout()
@@ -543,9 +603,18 @@ function keepPanelOnScreen(): void {
   if (!isAlive(toolbarWindow)) return
   try {
     const current = toolbarWindow.getBounds()
-    const next = clampToDisplays(current, workAreas())
-    if (next.x !== current.x || next.y !== current.y || next.width !== current.width) {
+    const next =
+      panelDock === 'round'
+        ? roundPanelBounds(current, panelExpanded, 'round')
+        : clampToDisplays(current, workAreas())
+    if (
+      next.x !== current.x ||
+      next.y !== current.y ||
+      next.width !== current.width ||
+      next.height !== current.height
+    ) {
       toolbarWindow.setBounds(next)
+      applyPanelShape(toolbarWindow, next)
     }
     toolbarWindow.moveTop()
   } catch (error) {
@@ -604,7 +673,7 @@ export function closeAnnotationOverlay(): void {
   const windows = [canvasWindow, toolbarWindow]
   if (panelSaveTimer && isAlive(toolbarWindow)) {
     // Persist a pending position before the window goes away.
-    const { x, y } = toolbarWindow.getBounds()
+    const { x, y } = panelAnchor(toolbarWindow.getBounds())
     try {
       getPanelStore().set({ dock: panelDock, x, y })
     } catch {
@@ -614,6 +683,8 @@ export function closeAnnotationOverlay(): void {
   if (panelSaveTimer) clearTimeout(panelSaveTimer)
   panelSaveTimer = undefined
   panelExpanded = false
+  panelRoundSide = 'right'
+  panelShaped = false
   canvasWindow = undefined
   toolbarWindow = undefined
   interactive = true

@@ -287,8 +287,14 @@ export const micStateSchema = z.object({
 })
 export const micStateOutputSchema = z.boolean()
 
-export const panelDockSchema = z.enum(['right', 'left', 'top', 'bottom'])
-export const panelLayoutSchema = z.object({ dock: panelDockSchema, expanded: z.boolean() })
+export const panelDockSchema = z.enum(['right', 'left', 'top', 'bottom', 'round'])
+/** Side of the round panel where the options popover opens. */
+export const panelRoundSideSchema = z.enum(['left', 'right'])
+export const panelLayoutSchema = z.object({
+  dock: panelDockSchema,
+  expanded: z.boolean(),
+  roundSide: panelRoundSideSchema.default('right')
+})
 export const panelGetLayoutInputSchema = z.void()
 export const panelSetLayoutInputSchema = z.object({
   dock: panelDockSchema.optional(),
@@ -352,6 +358,7 @@ export type OverlayHistoryState = z.infer<typeof overlayHistoryStateSchema>
 export type MicCommand = z.infer<typeof micCommandSchema>
 export type MicState = z.infer<typeof micStateSchema>
 export type PanelDock = z.infer<typeof panelDockSchema>
+export type PanelRoundSide = z.infer<typeof panelRoundSideSchema>
 export type PanelLayout = z.infer<typeof panelLayoutSchema>
 export type PanelSetLayoutInput = z.infer<typeof panelSetLayoutInputSchema>
 export type DiagnosticsInfo = z.infer<typeof diagnosticsGetInfoOutputSchema>

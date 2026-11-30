@@ -4,6 +4,7 @@ import {
   Brush,
   Check,
   Circle,
+  CircleDot,
   CircleQuestionMark,
   Eraser,
   Flashlight,
@@ -47,7 +48,8 @@ import type {
   OverlayShape,
   OverlayStamp,
   OverlayTool,
-  PanelDock
+  PanelDock,
+  PanelRoundSide
 } from '../../../shared/ipc-schemas'
 import { showShortcut } from '../app/platform'
 import { DEFAULT_SHORTCUTS } from '../../../shared/shortcuts'
@@ -69,6 +71,9 @@ import {
 } from '../overlay/options'
 import { DEFAULT_PEN_TYPE } from '../overlay/penStyles'
 import { PenPreview } from './PenPreview'
+import { RoundMenu, type RoundSegmentItem } from './RoundMenu'
+import { ROUND_POPOVER_GAP, ROUND_POPOVER_WIDTH, ROUND_SIZE } from '../../../shared/roundPanel'
+import type { RoundSegment } from './roundMenu'
 
 type Panel = 'tool' | 'format' | 'mic' | 'cursor'
 
@@ -130,8 +135,18 @@ const DOCKS: ReadonlyArray<{ dock: PanelDock; label: string; Icon: LucideIcon }>
   { dock: 'left', label: 'Dock left', Icon: PanelLeft },
   { dock: 'right', label: 'Dock right', Icon: PanelRight },
   { dock: 'top', label: 'Dock top', Icon: PanelTop },
-  { dock: 'bottom', label: 'Dock bottom', Icon: PanelBottom }
+  { dock: 'bottom', label: 'Dock bottom', Icon: PanelBottom },
+  { dock: 'round', label: 'Round panel', Icon: CircleDot }
 ]
+
+const ROUND_ICON = 20
+
+/** A lucide icon centered at (x, y) inside the round panel SVG. */
+function ringIcon(Icon: LucideIcon): (x: number, y: number) => React.JSX.Element {
+  return function renderRingIcon(x: number, y: number): React.JSX.Element {
+    return <Icon size={ROUND_ICON} x={x - ROUND_ICON / 2} y={y - ROUND_ICON / 2} />
+  }
+}
 
 const INITIAL_MIC: MicState = {
   muted: false,
@@ -208,10 +223,14 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [dock, setDock] = useState<PanelDock>('right')
   const [expanded, setExpanded] = useState(false)
+  const [roundSide, setRoundSide] = useState<PanelRoundSide>('right')
+  /** Round layout: whether the options popover next to the circle is open. */
+  const [roundOpen, setRoundOpen] = useState(true)
   const [mic, setMic] = useState<MicState>(INITIAL_MIC)
   const [cursorEffect, setCursorEffect] = useState<CursorEffectSettings>(loadCursorEffect)
   const [shortcuts, setShortcuts] = useState(DEFAULT_SHORTCUTS)
   const vertical = dock === 'left' || dock === 'right'
+  const round = dock === 'round'
 
   // Shortcut hints and the cursor effect default come from the saved settings.
   useEffect(() => {
@@ -247,6 +266,7 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
       .then((layout) => {
         setDock(layout.dock)
         setExpanded(layout.expanded)
+        setRoundSide(layout.roundSide)
       })
       .catch(() => undefined)
     // Ctrl/Cmd+Shift+A or Escape on the canvas can switch modes without the toolbar.
@@ -286,6 +306,8 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     setPanel('tool')
     setTool(next)
     if (next !== 'mouse') lastDrawingTool.current = next
+    // Tools with options open the round panel's popover right away.
+    if (next === 'draw' || next === 'text' || next === 'stamp') setRoundOpen(true)
     send({ type: 'tool', tool: next })
   }
 
@@ -295,6 +317,7 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
       .then((layout) => {
         setDock(layout.dock)
         setExpanded(layout.expanded)
+        setRoundSide(layout.roundSide)
       })
       .catch((error: unknown) => {
         setMessage(error instanceof Error ? error.message : 'The panel could not be moved')
@@ -581,13 +604,17 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     (panel === 'tool' && (tool === 'draw' || tool === 'stamp' || tool === 'text'))
   // Horizontal docks get an extra row with the pen controls while Draw is selected.
   const penRow = !vertical && panel === 'tool' && tool === 'draw'
-  const wantExpanded = vertical ? needsOptions : penRow
+  // The round panel opens its popover on demand (hub button, tools with options, messages).
+  const wantExpanded = round ? roundOpen || message !== '' : vertical ? needsOptions : penRow
 
   useEffect(() => {
     if (wantExpanded === expanded) return
     window.api
       .panelSetLayout({ expanded: wantExpanded })
-      .then((layout) => setExpanded(layout.expanded))
+      .then((layout) => {
+        setExpanded(layout.expanded)
+        setRoundSide(layout.roundSide)
+      })
       .catch(() => undefined)
   }, [wantExpanded, expanded])
 
@@ -619,14 +646,15 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
       </div>
     )
     // Horizontal docks show the pen controls in their own row below.
-    options = vertical ? (
-      <>
-        {shapes}
-        {penControls}
-      </>
-    ) : (
-      shapes
-    )
+    options =
+      vertical || round ? (
+        <>
+          {shapes}
+          {penControls}
+        </>
+      ) : (
+        shapes
+      )
   } else if (tool === 'text') {
     options = (
       <>
@@ -772,6 +800,102 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
       ))}
     </div>
   )
+
+  const activateRound = (key: RoundSegment): void => {
+    switch (key) {
+      case 'format':
+        setRoundOpen(true)
+        setPanel((current) => (current === 'format' ? 'tool' : 'format'))
+        break
+      case 'undo':
+      case 'redo':
+      case 'clear':
+        send({ type: key })
+        break
+      case 'save':
+        saveScreenshot()
+        break
+      case 'stop':
+        requestStop()
+        break
+      default:
+        chooseTool(key)
+    }
+  }
+
+  if (round) {
+    const toolSegment = (item: OverlayTool, label: string, Icon: LucideIcon): RoundSegmentItem => ({
+      label,
+      icon: ringIcon(Icon),
+      pressed: tool === item && panel === 'tool'
+    })
+    const segments: Record<RoundSegment, RoundSegmentItem> = {
+      mouse: toolSegment('mouse', 'Mouse', MousePointer2),
+      select: toolSegment('select', 'Select', SquareDashedMousePointer),
+      text: toolSegment('text', 'Text', Type),
+      draw: toolSegment('draw', 'Draw', Pencil),
+      stamp: toolSegment('stamp', 'Stamp', Stamp),
+      spotlight: toolSegment('spotlight', 'Spotlight', Flashlight),
+      eraser: toolSegment('eraser', 'Eraser', Eraser),
+      format: {
+        label: 'Format',
+        title: 'Color, stroke width and text size',
+        icon: (x, y) => <circle cx={x} cy={y} r={9} fill={color} stroke="#fff" strokeWidth={2} />,
+        pressed: panel === 'format'
+      },
+      undo: {
+        label: 'Undo',
+        title: 'Undo (Ctrl+Z)',
+        icon: ringIcon(Undo2),
+        disabled: !history.canUndo
+      },
+      redo: {
+        label: 'Redo',
+        title: 'Redo (Ctrl+Shift+Z)',
+        icon: ringIcon(Redo2),
+        disabled: !history.canRedo
+      },
+      clear: {
+        label: 'Clear',
+        title: 'Clear all annotations (can be undone)',
+        icon: ringIcon(Trash2),
+        disabled: !history.hasAnnotations
+      },
+      save: {
+        label: saveLabel,
+        title: `Save a screenshot of the screen with your annotations (${showShortcut(shortcuts.screenshot)})`,
+        icon: ringIcon(saveState === 'saved' ? Check : Save),
+        disabled: saveState === 'saving',
+        pressed: saveState === 'saved'
+      },
+      stop: {
+        label: stopping ? 'Stopping' : 'Stop',
+        title: `Stop recording (${showShortcut(shortcuts.startStop)})`,
+        icon: ringIcon(X),
+        disabled: stopping,
+        danger: true
+      }
+    }
+    return (
+      <div
+        className={`tb-root tb-root--round${roundSide === 'left' ? ' tb-root--round-left' : ''}`}
+        style={{ gap: ROUND_POPOVER_GAP }}
+      >
+        <RoundMenu
+          segments={segments}
+          onActivate={activateRound}
+          optionsOpen={roundOpen}
+          onToggleOptions={() => setRoundOpen((current) => !current)}
+        />
+        {expanded && (
+          <div className="tb-round-pop" style={{ width: ROUND_POPOVER_WIDTH, height: ROUND_SIZE }}>
+            {dockButtons}
+            <div className="tb-options tb-options--side">{options}</div>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   if (vertical) {
     return (
