@@ -10,7 +10,7 @@ import {
   segmentMidAngle,
   wedgePath,
   type RingGeometry
-} from '../src/renderer/src/toolbar/roundMenu'
+} from '../src/renderer/src/toolbar/roundGeometry'
 import {
   DEFAULT_PANEL_DOCK,
   ROUND_POPOVER_EXTRA,

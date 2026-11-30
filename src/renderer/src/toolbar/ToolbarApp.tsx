@@ -73,7 +73,7 @@ import { DEFAULT_PEN_TYPE } from '../overlay/penStyles'
 import { PenPreview } from './PenPreview'
 import { RoundMenu, type RoundSegmentItem } from './RoundMenu'
 import { ROUND_POPOVER_GAP, ROUND_POPOVER_WIDTH, ROUND_SIZE } from '../../../shared/roundPanel'
-import type { RoundSegment } from './roundMenu'
+import type { RoundSegment } from './roundGeometry'
 
 type Panel = 'tool' | 'format' | 'mic' | 'cursor'
 

@@ -10,7 +10,7 @@ import {
   wedgePath,
   type RingGeometry,
   type RoundSegment
-} from './roundMenu'
+} from './roundGeometry'
 
 export interface RoundSegmentItem {
   label: string
