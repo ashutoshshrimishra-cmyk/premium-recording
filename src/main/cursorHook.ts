@@ -41,6 +41,12 @@ export function startCursorHook(onClick: (event: ClickEvent) => void): void {
     started = true
     log('info', 'Global mouse hook started')
   } catch (error) {
+    // The listener was added before start() failed; a later start must not add a second one.
+    try {
+      hook?.removeAllListeners()
+    } catch {
+      // The addon may not have loaded at all.
+    }
     hook = undefined
     log('warn', 'Global mouse hook unavailable, click effects work only while drawing', error)
   }
