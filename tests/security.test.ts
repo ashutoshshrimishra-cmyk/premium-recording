@@ -60,6 +60,37 @@ describe('trusted renderer URL', () => {
     expect(isTrustedRendererUrl('file:///C:/Users/x/Downloads/index.html', winApp)).toBe(false)
   })
 
+  describe('custom install folders chosen in the installer', () => {
+    const renderer = '\\resources\\app.asar\\out\\renderer\\index.html'
+    // What Chromium reports as the frame URL after loadFile(path): forward slashes, spaces and
+    // non-ASCII characters percent-encoded, '#' escaped by url.format.
+    const frameUrl = (installDir: string): string =>
+      new URL(
+        `file:///${(installDir + renderer).replace(/\\/g, '/').replace(/#/g, '%23')}?view=overlay`
+      ).href
+    const folders = [
+      'C:\\Program Files\\Premium Recording',
+      'C:\\Users\\Ravi Kumar\\AppData\\Local\\Programs\\premium-recording',
+      'D:\\Apps\\Premium Recording (x86)',
+      'E:\\सॉफ़्टवेयर\\Prämie Recording',
+      'D:\\Tools #1\\Premium Recording'
+    ]
+
+    it.each(folders)('accepts the renderer installed in %s', (installDir) => {
+      const app = { indexHtmlPath: installDir + renderer, platform: 'win32' as const }
+      expect(isTrustedRendererUrl(frameUrl(installDir), app)).toBe(true)
+      // Drive letter and folder case can differ between Windows APIs.
+      expect(isTrustedRendererUrl(frameUrl(installDir.toLowerCase()), app)).toBe(true)
+      expect(isTrustedRendererUrl(frameUrl(installDir.toUpperCase()), app)).toBe(true)
+    })
+
+    it.each(folders)('rejects other pages next to the install in %s', (installDir) => {
+      const app = { indexHtmlPath: installDir + renderer, platform: 'win32' as const }
+      expect(isTrustedRendererUrl(frameUrl(`${installDir}\\evil`), app)).toBe(false)
+      expect(isTrustedRendererUrl(frameUrl('F:\\Premium Recording'), app)).toBe(false)
+    })
+  })
+
   it('allows the dev server origin only when configured', () => {
     const dev = { ...posixApp, devServerUrl: 'http://localhost:5173' }
     expect(isTrustedRendererUrl('http://localhost:5173/?view=overlay', dev)).toBe(true)
