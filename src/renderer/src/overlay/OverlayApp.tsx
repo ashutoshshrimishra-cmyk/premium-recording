@@ -180,6 +180,9 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
 
   const openTextEditor = useCallback((point: Point): void => {
     editorClosedRef.current = false
+    // Clicking elsewhere closes and reopens the editor in one event, so React keeps the same
+    // input element. Clear the text that was just committed so it is not committed again.
+    if (textInputRef.current) textInputRef.current.value = ''
     textEditorRef.current = { x: point.x, y: point.y }
     setTextEditor({ x: point.x, y: point.y })
   }, [])
