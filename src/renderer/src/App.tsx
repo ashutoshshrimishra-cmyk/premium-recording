@@ -21,28 +21,32 @@ const App = memo(function App(): React.JSX.Element {
   }, [loadSettings])
 
   return (
-    <main className="h-full bg-[var(--background)] text-[var(--text)]">
-      <div className="flex h-full w-full flex-col px-8 py-5">
+    <main className="h-full overflow-hidden bg-[var(--background)] text-[var(--text)]">
+      <div className="flex h-full min-h-0 w-full flex-col px-6 py-4">
         <Header />
         {view === 'settings' && <SettingsView />}
         {/* Stays mounted while Settings is open, so a running recording is not interrupted. */}
         <div
-          className={`mt-5 min-h-0 flex-1 grid-cols-[minmax(240px,320px)_1fr] gap-5 ${view === 'settings' ? 'hidden' : 'grid'}`}
+          className={`mt-4 min-h-0 flex-1 grid-cols-[minmax(240px,320px)_1fr] gap-5 ${view === 'settings' ? 'hidden' : 'grid'}`}
         >
           <section className="flex min-h-0 flex-col gap-4">
             <CaptureModePicker />
             <SourceList />
           </section>
-          <section className="flex min-h-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--panel)] p-4">
-            <ResolutionFpsPicker />
-            <div className="my-4 h-px bg-[var(--border)]" />
-            <AudioSelect />
-            <div className="my-4 h-px bg-[var(--border)]" />
-            <NoiseToggle />
-            <div className="mt-auto">
+          <section className="flex min-h-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--panel)]">
+            {/* Settings scroll inside the column, so the Start/Stop footer always stays visible. */}
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-1">
+              <ResolutionFpsPicker />
+              <div className="my-4 h-px bg-[var(--border)]" />
+              <AudioSelect />
+              <div className="my-4 h-px bg-[var(--border)]" />
+              <NoiseToggle />
+              <div className="my-4 h-px bg-[var(--border)]" />
               <RecoveryBanner />
               <RecentRecordings />
               <SaveLocation />
+            </div>
+            <div className="flex max-h-[60%] shrink-0 flex-col border-t border-[var(--border)] p-4 pt-3">
               <StartButton />
             </div>
           </section>
