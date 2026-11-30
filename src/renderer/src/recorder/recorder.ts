@@ -168,6 +168,8 @@ export class ScreenRecorder {
       } catch (error) {
         displayStream.getTracks().forEach((track) => track.stop())
         this.disposeCrop()
+        // Stop while starting removes the crop video, which makes the crop fail. That is a cancel.
+        if (this.stopped) throw new RecordingCancelledError()
         throw error
       }
     }
@@ -337,7 +339,8 @@ export class ScreenRecorder {
       recorder.ondataavailable = (event): void => this.chunkWriter?.enqueue(event.data)
       recorder.onerror = (event): void => {
         this.log(`MediaRecorder error: ${String(event.error?.message || 'unknown error')}`)
-        this.callbacks.onError('Recording failed and was stopped.')
+        // A warning, not an error message: the "Saved" message that follows must not replace it.
+        this.warn('Recording failed and was stopped.')
         void this.stop()
       }
       recorder.onstop = (): void => void this.finishStop(mimeType)
@@ -572,6 +575,9 @@ export class ScreenRecorder {
   private async finishStop(mimeType: string): Promise<void> {
     if (this.finishing) return
     this.finishing = true
+    // The recorder can stop by itself (all tracks ended). A later stop() must then do nothing,
+    // otherwise it sets "Saving" again and nothing ever leaves that state.
+    this.stopped = true
     if (this.finishFallback) clearTimeout(this.finishFallback)
     this.finishFallback = undefined
     try {
