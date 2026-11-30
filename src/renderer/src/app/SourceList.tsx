@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { GetSourcesOutput } from '../../../shared/ipc-schemas'
 import { useRecorderStore } from './store'
@@ -12,11 +12,16 @@ export const SourceList = memo(function SourceList() {
   const kind = captureMode === 'window' ? 'window' : 'screen'
   const selectedSourceId = useRecorderStore((state) => state.selectedSourceId)
   const setSelectedSourceId = useRecorderStore((state) => state.setSelectedSourceId)
+  // Only the latest request may update the list. An older window list arriving after a switch to
+  // Screen mode would otherwise replace the screens and clear the selected screen.
+  const requestRef = useRef(0)
 
   const loadSources = useCallback(async (): Promise<void> => {
+    const request = ++requestRef.current
     setLoading(true)
     try {
       const result = await window.api.getSources({ kind })
+      if (request !== requestRef.current) return
       setSources(result)
       if (kind === 'screen' && result.length > 0 && !useRecorderStore.getState().selectedSourceId) {
         setSelectedSourceId(result[0].id)
@@ -29,12 +34,13 @@ export const SourceList = memo(function SourceList() {
         setSelectedSourceId('')
       }
     } catch (reason) {
+      if (request !== requestRef.current) return
       void window.api
         .diagnosticsLog(`Loading ${kind} sources failed: ${String(reason)}`)
         .catch(() => undefined)
       setError(kind === 'window' ? 'Windows could not be loaded.' : 'Screens could not be loaded.')
     } finally {
-      setLoading(false)
+      if (request === requestRef.current) setLoading(false)
     }
   }, [kind, setSelectedSourceId])
 
