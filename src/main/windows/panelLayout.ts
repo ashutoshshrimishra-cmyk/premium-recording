@@ -19,6 +19,8 @@ export const PANEL_EXPANDED_WIDTH = 280
 export const PANEL_MAX_HEIGHT = 780
 export const PANEL_HORIZONTAL_MAX_WIDTH = 960
 export const PANEL_HORIZONTAL_HEIGHT = 132
+/** Horizontal docks grow by one row for the pen controls while the Draw tool is selected. */
+export const PANEL_HORIZONTAL_EXPANDED_HEIGHT = 188
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.round(Math.min(Math.max(value, min), Math.max(min, max)))
@@ -59,7 +61,7 @@ export function panelSize(dock: PanelDock, expanded: boolean, workArea: Rect): R
     x: 0,
     y: 0,
     width: Math.min(PANEL_HORIZONTAL_MAX_WIDTH, workArea.width - PANEL_MARGIN * 2),
-    height: PANEL_HORIZONTAL_HEIGHT
+    height: expanded ? PANEL_HORIZONTAL_EXPANDED_HEIGHT : PANEL_HORIZONTAL_HEIGHT
   }
 }
 
@@ -137,4 +139,10 @@ export function clampToDisplays(bounds: Rect, workAreas: readonly Rect[]): Rect 
 export function resizeKeepingEdge(bounds: Rect, width: number, dock: PanelDock): Rect {
   const x = dock === 'right' ? bounds.x + bounds.width - width : bounds.x
   return { ...bounds, x, width }
+}
+
+/** Changes the panel height of a horizontal dock while the docked edge stays in place. */
+export function resizeHeightKeepingEdge(bounds: Rect, height: number, dock: PanelDock): Rect {
+  const y = dock === 'bottom' ? bounds.y + bounds.height - height : bounds.y
+  return { ...bounds, y, height }
 }

@@ -510,3 +510,44 @@ html.toolbar-view #root {
 .tb-chip[disabled] {
   opacity: 0.5;
 }
+
+.tb-pen {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tb-row--pen {
+  height: 56px;
+  border-top: 1px solid #2f3138;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+/* The pen row of horizontal docks has no room for labels; the chips keep their tooltips. */
+.tb-row--pen .tb-pen .tb-group[aria-label='Pen type'] .tb-chip {
+  min-width: 34px;
+  justify-content: center;
+  padding: 0 8px;
+}
+
+.tb-row--pen .tb-pen .tb-group[aria-label='Pen type'] .tb-chip span {
+  display: none;
+}
+
+.tb-options--side .tb-pen {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.tb-pen-preview {
+  flex: none;
+  border: 1px solid #343741;
+  border-radius: 8px;
+  background: #24262c;
+}
+
+.tb-font {
+  font-size: 13.5px;
+}

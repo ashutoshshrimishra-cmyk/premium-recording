@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
+  Brush,
   Check,
   Circle,
   CircleQuestionMark,
@@ -8,6 +9,7 @@ import {
   Flashlight,
   GripVertical,
   Heart,
+  Highlighter,
   Mic,
   MicOff,
   MousePointer2,
@@ -17,6 +19,9 @@ import {
   PanelLeft,
   PanelRight,
   PanelTop,
+  Pen,
+  PenLine,
+  PenTool,
   Pencil,
   Redo2,
   RectangleHorizontal,
@@ -36,7 +41,9 @@ import type {
   MicCommand,
   MicState,
   OverlayCommand,
+  OverlayFontFamily,
   OverlayHistoryState,
+  OverlayPenType,
   OverlayShape,
   OverlayStamp,
   OverlayTool,
@@ -49,13 +56,19 @@ import { defaultCursorEffect, type CursorEffectSettings } from '../overlay/curso
 import {
   COLORS,
   DEFAULT_COLOR,
+  DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
   DEFAULT_SHAPE,
   DEFAULT_STAMP,
   DEFAULT_WIDTH,
   FONT_SIZES,
-  WIDTHS
+  PEN_TYPES,
+  TEXT_FONTS,
+  WIDTHS,
+  fontStack
 } from '../overlay/options'
+import { DEFAULT_PEN_TYPE } from '../overlay/penStyles'
+import { PenPreview } from './PenPreview'
 
 type Panel = 'tool' | 'format' | 'mic' | 'cursor'
 
@@ -95,6 +108,14 @@ const SHAPES: ReadonlyArray<{ shape: OverlayShape; label: string; Icon: LucideIc
   { shape: 'roundRect', label: 'Rounded', Icon: RectangleHorizontal },
   { shape: 'ellipse', label: 'Ellipse', Icon: Circle }
 ]
+
+const PEN_TYPE_ICONS: Record<OverlayPenType, LucideIcon> = {
+  ballpoint: Pen,
+  nib: PenTool,
+  gel: PenLine,
+  marker: Brush,
+  highlighter: Highlighter
+}
 
 const STAMPS: ReadonlyArray<{ stamp: OverlayStamp; label: string; Icon: LucideIcon }> = [
   { stamp: 'check', label: 'Check', Icon: Check },
@@ -174,6 +195,8 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
   const [color, setColor] = useState(DEFAULT_COLOR)
   const [width, setWidth] = useState(DEFAULT_WIDTH)
   const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE)
+  const [penType, setPenType] = useState<OverlayPenType>(DEFAULT_PEN_TYPE)
+  const [fontFamily, setFontFamily] = useState<OverlayFontFamily>(DEFAULT_FONT_FAMILY)
   const [history, setHistory] = useState<OverlayHistoryState>({
     canUndo: false,
     canRedo: false,
@@ -303,6 +326,16 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     send({ type: 'fontSize', fontSize: next })
   }
 
+  const choosePenType = (next: OverlayPenType): void => {
+    setPenType(next)
+    send({ type: 'penType', penType: next })
+  }
+
+  const chooseFontFamily = (next: OverlayFontFamily): void => {
+    setFontFamily(next)
+    send({ type: 'fontFamily', fontFamily: next })
+  }
+
   const requestStop = (): void => {
     if (stopping) return
     setStopping(true)
@@ -353,44 +386,52 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
           ? 'Failed'
           : 'Save'
 
+  const colorGroup = (
+    <div className="tb-group" role="group" aria-label="Color">
+      {COLORS.map((item) => (
+        <button
+          key={item}
+          type="button"
+          className="tb-swatch"
+          style={{ backgroundColor: item }}
+          aria-label={`Color ${item}`}
+          aria-pressed={color.toLowerCase() === item.toLowerCase()}
+          onClick={() => chooseColor(item)}
+        />
+      ))}
+      <input
+        className="tb-color-input"
+        type="color"
+        value={color}
+        aria-label="Custom color"
+        title="Custom color"
+        onChange={(event) => chooseColor(event.target.value)}
+      />
+    </div>
+  )
+
+  const widthGroup = (
+    <div className="tb-group" role="group" aria-label="Stroke width">
+      {WIDTHS.map((item) => (
+        <button
+          key={item}
+          type="button"
+          className="tb-width"
+          aria-pressed={width === item}
+          aria-label={`Stroke width ${item}`}
+          title={`${item}px`}
+          onClick={() => chooseWidth(item)}
+        >
+          <span style={{ height: item, background: width === item ? '#fff' : '#9b9da6' }} />
+        </button>
+      ))}
+    </div>
+  )
+
   const formatOptions = (
     <>
-      <div className="tb-group" role="group" aria-label="Color">
-        {COLORS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            className="tb-swatch"
-            style={{ backgroundColor: item }}
-            aria-label={`Color ${item}`}
-            aria-pressed={color.toLowerCase() === item.toLowerCase()}
-            onClick={() => chooseColor(item)}
-          />
-        ))}
-        <input
-          className="tb-color-input"
-          type="color"
-          value={color}
-          aria-label="Custom color"
-          title="Custom color"
-          onChange={(event) => chooseColor(event.target.value)}
-        />
-      </div>
-      <div className="tb-group" role="group" aria-label="Stroke width">
-        {WIDTHS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            className="tb-width"
-            aria-pressed={width === item}
-            aria-label={`Stroke width ${item}`}
-            title={`${item}px`}
-            onClick={() => chooseWidth(item)}
-          >
-            <span style={{ height: item, background: width === item ? '#fff' : '#9b9da6' }} />
-          </button>
-        ))}
-      </div>
+      {colorGroup}
+      {widthGroup}
       <div className="tb-group" role="group" aria-label="Text size">
         {FONT_SIZES.map((item) => (
           <button
@@ -406,6 +447,49 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
         ))}
       </div>
     </>
+  )
+
+  // Shown as soon as the Draw tool is selected: pen style, color, thickness and a live preview.
+  const penControls = (
+    <div className="tb-pen" role="group" aria-label="Pen">
+      {shape === 'pen' && (
+        <div className="tb-group" role="group" aria-label="Pen type">
+          {PEN_TYPES.map(({ penType: item, label }) => {
+            const Icon = PEN_TYPE_ICONS[item]
+            return (
+              <ChipButton
+                key={item}
+                label={label}
+                icon={<Icon size={15} />}
+                pressed={penType === item}
+                onClick={() => choosePenType(item)}
+              />
+            )
+          })}
+        </div>
+      )}
+      {colorGroup}
+      {widthGroup}
+      <PenPreview color={color} width={width} shape={shape} penType={penType} />
+    </div>
+  )
+
+  const fontGroup = (
+    <div className="tb-group" role="group" aria-label="Text font">
+      {TEXT_FONTS.map(({ fontFamily: item, label }) => (
+        <button
+          key={item}
+          type="button"
+          className="tb-chip tb-font"
+          aria-pressed={fontFamily === item}
+          title={`Text font ${label}`}
+          style={{ fontFamily: fontStack(item) }}
+          onClick={() => chooseFontFamily(item)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   )
 
   const micOptions = (
@@ -494,15 +578,18 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     panel === 'format' ||
     panel === 'cursor' ||
     panel === 'mic' ||
-    (panel === 'tool' && (tool === 'draw' || tool === 'stamp'))
+    (panel === 'tool' && (tool === 'draw' || tool === 'stamp' || tool === 'text'))
+  // Horizontal docks get an extra row with the pen controls while Draw is selected.
+  const penRow = !vertical && panel === 'tool' && tool === 'draw'
+  const wantExpanded = vertical ? needsOptions : penRow
 
   useEffect(() => {
-    if (!vertical || needsOptions === expanded) return
+    if (wantExpanded === expanded) return
     window.api
-      .panelSetLayout({ expanded: needsOptions })
+      .panelSetLayout({ expanded: wantExpanded })
       .then((layout) => setExpanded(layout.expanded))
       .catch(() => undefined)
-  }, [vertical, needsOptions, expanded])
+  }, [wantExpanded, expanded])
 
   let options: ReactNode
   if (message) {
@@ -518,7 +605,7 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
   } else if (panel === 'cursor') {
     options = cursorOptions
   } else if (tool === 'draw') {
-    options = (
+    const shapes = (
       <div className="tb-group" role="group" aria-label="Drawing shape">
         {SHAPES.map(({ shape: item, label, Icon }) => (
           <ChipButton
@@ -530,6 +617,24 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
           />
         ))}
       </div>
+    )
+    // Horizontal docks show the pen controls in their own row below.
+    options = vertical ? (
+      <>
+        {shapes}
+        {penControls}
+      </>
+    ) : (
+      shapes
+    )
+  } else if (tool === 'text') {
+    options = (
+      <>
+        {fontGroup}
+        <p className="tb-hint">
+          Click on the screen, type, then press Enter to place the text. Esc cancels.
+        </p>
+      </>
     )
   } else if (tool === 'stamp') {
     options = (
@@ -722,6 +827,7 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
           {stopping ? 'Stopping…' : 'Stop recording'}
         </button>
       </div>
+      {expanded && penRow && <div className="tb-row tb-row--pen">{penControls}</div>}
     </div>
   )
 })

@@ -3,6 +3,7 @@ import {
   clampToDisplays,
   dockBounds,
   panelSize,
+  resizeHeightKeepingEdge,
   resizeKeepingEdge,
   resolveDisplay,
   type Rect
@@ -98,5 +99,22 @@ describe('panelSize and resizeKeepingEdge', () => {
       area(1628, 100, 280, 600)
     )
     expect(resizeKeepingEdge(area(12, 100, 84, 600), 280, 'left').x).toBe(12)
+  })
+})
+
+describe('horizontal pen row', () => {
+  it('grows horizontal docks by one row when expanded', () => {
+    const work = area(0, 0, 1920, 1040)
+    expect(panelSize('top', true, work).height).toBe(188)
+    expect(panelSize('bottom', false, work).height).toBe(132)
+  })
+
+  it('keeps the docked edge when the height changes', () => {
+    expect(resizeHeightKeepingEdge(area(480, 896, 960, 132), 188, 'bottom')).toEqual(
+      area(480, 840, 960, 188)
+    )
+    expect(resizeHeightKeepingEdge(area(480, 12, 960, 132), 188, 'top')).toEqual(
+      area(480, 12, 960, 188)
+    )
   })
 })

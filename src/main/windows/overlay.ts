@@ -37,9 +37,12 @@ import {
   clampToDisplays,
   dockBounds,
   panelSize,
+  resizeHeightKeepingEdge,
   resizeKeepingEdge,
   resolveDisplay,
   PANEL_EXPANDED_WIDTH,
+  PANEL_HORIZONTAL_EXPANDED_HEIGHT,
+  PANEL_HORIZONTAL_HEIGHT,
   PANEL_TOOLS_WIDTH,
   type PanelDock,
   type Rect
@@ -343,7 +346,7 @@ export function getPanelLayout(): PanelLayout {
   return { dock: panelDock, expanded: panelExpanded }
 }
 
-/** Docks the panel to another edge and/or widens it for the options sections. */
+/** Docks the panel to another edge and/or grows it for the options sections. */
 export function setPanelLayout(request: { dock?: PanelDock; expanded?: boolean }): PanelLayout {
   const win = toolbarWindow
   if (!isAlive(win)) throw new Error('The annotation panel is not running')
@@ -358,6 +361,9 @@ export function setPanelLayout(request: { dock?: PanelDock; expanded?: boolean }
   } else if (nextExpanded !== panelExpanded && (nextDock === 'left' || nextDock === 'right')) {
     const width = nextExpanded ? PANEL_EXPANDED_WIDTH : PANEL_TOOLS_WIDTH
     next = clampToDisplays(resizeKeepingEdge(current, width, nextDock), workAreas())
+  } else if (nextExpanded !== panelExpanded) {
+    const height = nextExpanded ? PANEL_HORIZONTAL_EXPANDED_HEIGHT : PANEL_HORIZONTAL_HEIGHT
+    next = clampToDisplays(resizeHeightKeepingEdge(current, height, nextDock), workAreas())
   } else {
     next = current
   }
