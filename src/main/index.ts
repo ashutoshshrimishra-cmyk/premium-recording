@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, desktopCapturer, session } from 'electron'
+import { app, shell, BrowserWindow, desktopCapturer, screen, session } from 'electron'
 import { join } from 'node:path'
 import { is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -14,6 +14,7 @@ import {
   setSelectedSourceId
 } from './recording'
 import { closeAnnotationOverlay } from './windows/overlay'
+import { mainWindowSize } from './windows/mainWindowSize'
 import { setShortcutTarget, unregisterShortcuts } from './shortcuts/shortcutManager'
 
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
@@ -22,10 +23,7 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
-    minWidth: 760,
-    minHeight: 560,
+    ...mainWindowSize(screen.getPrimaryDisplay().workAreaSize),
     title: 'Premium Recording',
     show: false,
     autoHideMenuBar: true,
