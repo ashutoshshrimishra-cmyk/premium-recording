@@ -1,5 +1,7 @@
 import { STAMP_SIZE, annotationBounds, type Annotation, type Point } from './annotationModel'
-import { TEXT_FONT_FAMILY } from './options'
+import type { OverlayFontFamily } from '../../../shared/ipc-schemas'
+import { TEXT_FONT_FAMILY, fontStack } from './options'
+import { NIB_MIN_RATIO, nibPolygons, penStroke, smoothPoints } from './penStyles'
 
 export type DraftAnnotation = Omit<Annotation, 'id'>
 
@@ -45,17 +47,18 @@ function drawArrowhead(
   )
 }
 
-export function textFont(fontSize: number): string {
-  return `600 ${fontSize}px ${TEXT_FONT_FAMILY}`
+export function textFont(fontSize: number, fontFamily?: OverlayFontFamily): string {
+  return `600 ${fontSize}px ${fontStack(fontFamily)}`
 }
 
 export function measureText(
   context: CanvasRenderingContext2D,
   text: string,
-  fontSize: number
+  fontSize: number,
+  fontFamily?: OverlayFontFamily
 ): number {
   context.save()
-  context.font = textFont(fontSize)
+  context.font = textFont(fontSize, fontFamily)
   const width = context.measureText(text).width
   context.restore()
   return width
@@ -119,6 +122,56 @@ function drawStamp(context: CanvasRenderingContext2D, annotation: DraftAnnotatio
   }
 }
 
+/** Gel pen, marker, highlighter and nib pen. The ballpoint keeps the original code path. */
+function drawStyledPen(context: CanvasRenderingContext2D, annotation: DraftAnnotation): void {
+  const stroke = penStroke(annotation.penType, annotation.width)
+  const points = smoothPoints(annotation.points, stroke.smoothing)
+  // One path and one stroke/fill call per annotation, so the alpha is applied once and the
+  // overlapping parts of a single highlighter stroke do not get darker.
+  context.globalAlpha *= stroke.alpha
+  context.lineCap = stroke.lineCap
+  context.lineJoin = stroke.lineJoin
+
+  if (annotation.penType === 'nib') {
+    const nib = stroke.lineWidth
+    context.beginPath()
+    for (const polygon of nibPolygons(points, nib)) {
+      context.moveTo(polygon[0].x, polygon[0].y)
+      for (let i = 1; i < polygon.length; i++) context.lineTo(polygon[i].x, polygon[i].y)
+      context.closePath()
+    }
+    context.fill('nonzero')
+    // Thin center line: the narrowest the nib gets, also the mark for a single click.
+    context.lineWidth = nib * NIB_MIN_RATIO
+    context.beginPath()
+    context.moveTo(points[0].x, points[0].y)
+    if (points.length === 1) context.lineTo(points[0].x + 0.01, points[0].y)
+    for (let i = 1; i < points.length; i++) context.lineTo(points[i].x, points[i].y)
+    context.stroke()
+    return
+  }
+
+  context.lineWidth = stroke.lineWidth
+  context.beginPath()
+  context.moveTo(points[0].x, points[0].y)
+  if (points.length === 1) {
+    // A single click: a dot (round caps) or a square mark (flat highlighter caps).
+    if (stroke.lineCap === 'butt') context.lineCap = 'square'
+    context.lineTo(points[0].x + 0.01, points[0].y)
+  } else if (stroke.curved && points.length > 2) {
+    for (let i = 1; i < points.length - 1; i++) {
+      const mx = (points[i].x + points[i + 1].x) / 2
+      const my = (points[i].y + points[i + 1].y) / 2
+      context.quadraticCurveTo(points[i].x, points[i].y, mx, my)
+    }
+    const last = points[points.length - 1]
+    context.lineTo(last.x, last.y)
+  } else {
+    for (let i = 1; i < points.length; i++) context.lineTo(points[i].x, points[i].y)
+  }
+  context.stroke()
+}
+
 export function drawAnnotation(
   context: CanvasRenderingContext2D,
   annotation: DraftAnnotation
@@ -135,7 +188,7 @@ export function drawAnnotation(
 
   if (annotation.tool === 'text') {
     if (annotation.text) {
-      context.font = textFont(annotation.fontSize ?? 28)
+      context.font = textFont(annotation.fontSize ?? 28, annotation.fontFamily)
       context.textBaseline = 'top'
       context.shadowColor = 'rgb(0 0 0 / 45%)'
       context.shadowBlur = 3
@@ -151,6 +204,12 @@ export function drawAnnotation(
 
   if (annotation.tool === 'stamp') {
     drawStamp(context, annotation)
+    context.restore()
+    return
+  }
+
+  if (annotation.tool === 'pen' && annotation.penType && annotation.penType !== 'ballpoint') {
+    drawStyledPen(context, annotation)
     context.restore()
     return
   }

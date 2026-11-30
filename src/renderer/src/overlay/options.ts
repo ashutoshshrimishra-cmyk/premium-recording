@@ -1,4 +1,9 @@
-import type { OverlayShape, OverlayStamp } from '../../../shared/ipc-schemas'
+import type {
+  OverlayFontFamily,
+  OverlayPenType,
+  OverlayShape,
+  OverlayStamp
+} from '../../../shared/ipc-schemas'
 
 export const COLORS = ['#ff3b5c', '#ffb020', '#f8e71c', '#35d07f', '#3b82f6', '#a78bfa', '#ffffff']
 export const WIDTHS = [2, 4, 6, 10]
@@ -16,3 +21,38 @@ export const DEFAULT_WIDTH = 4
 export const DEFAULT_FONT_SIZE = 28
 
 export const TEXT_FONT_FAMILY = '"Segoe UI", system-ui, -apple-system, sans-serif'
+
+/** Pen styles offered for the freehand pen, in picker order. */
+export const PEN_TYPES: ReadonlyArray<{ penType: OverlayPenType; label: string }> = [
+  { penType: 'ballpoint', label: 'Ballpoint' },
+  { penType: 'nib', label: 'Nib pen' },
+  { penType: 'gel', label: 'Gel pen' },
+  { penType: 'marker', label: 'Marker' },
+  { penType: 'highlighter', label: 'Highlighter' }
+]
+
+export const DEFAULT_FONT_FAMILY: OverlayFontFamily = 'segoeUI'
+
+/**
+ * CSS font stacks for text annotations. These are Windows system fonts used by name, with
+ * fallbacks for machines that do not have them. 'segoeUI' is the original text font.
+ */
+export const FONT_STACKS: Readonly<Record<OverlayFontFamily, string>> = {
+  segoeUI: TEXT_FONT_FAMILY,
+  segoePrint: '"Segoe Print", "Comic Sans MS", cursive',
+  calibri: 'Calibri, Carlito, sans-serif',
+  georgia: 'Georgia, serif'
+}
+
+/** Fonts offered for the text tool, in picker order. */
+export const TEXT_FONTS: ReadonlyArray<{ fontFamily: OverlayFontFamily; label: string }> = [
+  { fontFamily: 'segoeUI', label: 'Segoe UI' },
+  { fontFamily: 'segoePrint', label: 'Segoe Print' },
+  { fontFamily: 'calibri', label: 'Calibri' },
+  { fontFamily: 'georgia', label: 'Georgia' }
+]
+
+/** Font stack for a text annotation. Annotations without a font use the original font. */
+export function fontStack(fontFamily: OverlayFontFamily | undefined): string {
+  return fontFamily ? FONT_STACKS[fontFamily] : TEXT_FONT_FAMILY
+}

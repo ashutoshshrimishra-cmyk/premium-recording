@@ -3,7 +3,8 @@ export interface Point {
   y: number
 }
 
-import type { OverlayShape, OverlayStamp } from '../../../shared/ipc-schemas'
+import type { OverlayFontFamily, OverlayShape, OverlayStamp } from '../../../shared/ipc-schemas'
+import { penVisualWidth, type PenType } from './penStyles'
 
 export type Tool = OverlayShape
 export type StampKind = OverlayStamp
@@ -36,6 +37,15 @@ export interface Annotation {
   stamp?: StampKind
   /** Measured text width in pixels, when the renderer knows it. */
   textWidth?: number
+  /** Freehand pen style. Missing on older annotations, which draw as the original pen. */
+  penType?: PenType
+  /** Text font. Missing on older annotations, which use the original font. */
+  fontFamily?: OverlayFontFamily
+}
+
+/** Widest visible stroke of an annotation, for bounds and hit tests. */
+export function strokeWidth(a: Annotation): number {
+  return a.tool === 'pen' ? penVisualWidth(a.penType, a.width) : a.width
 }
 
 /** Bounding box of a text annotation. Uses the measured width when available. */
@@ -88,7 +98,7 @@ export function annotationBounds(a: Annotation): Rect {
     }
   }
   const e = pointExtent(a)
-  const pad = a.width / 2
+  const pad = strokeWidth(a) / 2
   const minX = e.minX - pad
   const minY = e.minY - pad
   return {
@@ -150,7 +160,7 @@ export function hitTest(a: Annotation, p: Point, radius: number): boolean {
   }
   const pts = a.points
   if (pts.length === 0) return false
-  const reach = radius + a.width / 2
+  const reach = radius + strokeWidth(a) / 2
   const slack = reach + BOUNDS_EPSILON
   const e = pointExtent(a)
   if (

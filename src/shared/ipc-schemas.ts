@@ -214,6 +214,10 @@ export const overlayShapeSchema = z.enum([
   'ellipse'
 ])
 export const overlayStampSchema = z.enum(['check', 'cross', 'star', 'heart', 'question', 'arrow'])
+/** Freehand pen styles. 'ballpoint' is the original pen. */
+export const overlayPenTypeSchema = z.enum(['ballpoint', 'nib', 'gel', 'marker', 'highlighter'])
+/** Text annotation fonts. 'segoeUI' is the original font. */
+export const overlayFontFamilySchema = z.enum(['segoeUI', 'segoePrint', 'calibri', 'georgia'])
 
 export const cursorEffectSettingsSchema = z.object({
   highlight: z.boolean(),
@@ -245,6 +249,8 @@ export const overlayCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('color'), color: z.string().regex(/^#[0-9a-fA-F]{6}$/) }),
   z.object({ type: z.literal('width'), width: z.number().int().min(1).max(40) }),
   z.object({ type: z.literal('fontSize'), fontSize: z.number().int().min(8).max(200) }),
+  z.object({ type: z.literal('penType'), penType: overlayPenTypeSchema }),
+  z.object({ type: z.literal('fontFamily'), fontFamily: overlayFontFamilySchema }),
   z.object({ type: z.literal('undo') }),
   z.object({ type: z.literal('redo') }),
   z.object({ type: z.literal('clear') }),
@@ -337,6 +343,8 @@ export type OverlayRequestStopOutput = z.infer<typeof overlayRequestStopOutputSc
 export type OverlayTool = z.infer<typeof overlayToolSchema>
 export type OverlayShape = z.infer<typeof overlayShapeSchema>
 export type OverlayStamp = z.infer<typeof overlayStampSchema>
+export type OverlayPenType = z.infer<typeof overlayPenTypeSchema>
+export type OverlayFontFamily = z.infer<typeof overlayFontFamilySchema>
 export type OverlayCursor = z.infer<typeof overlayCursorSchema>
 export type OverlayClick = z.infer<typeof overlayClickSchema>
 export type OverlayCommand = z.infer<typeof overlayCommandSchema>

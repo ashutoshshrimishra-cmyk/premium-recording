@@ -9,6 +9,7 @@ import {
 } from 'react'
 import type {
   OverlayCommand,
+  OverlayFontFamily,
   OverlayShape,
   OverlayStamp,
   OverlayTool
@@ -38,11 +39,13 @@ import {
 import { drawCursorLayer } from './cursorDrawing'
 import {
   DEFAULT_COLOR,
+  DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
   DEFAULT_SHAPE,
   DEFAULT_STAMP,
   DEFAULT_WIDTH
 } from './options'
+import { DEFAULT_PEN_TYPE, type PenType } from './penStyles'
 
 type CanvasTool = Exclude<OverlayTool, 'mouse'>
 
@@ -104,16 +107,18 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   const [color, setColor] = useState(DEFAULT_COLOR)
   const [width, setWidth] = useState(DEFAULT_WIDTH)
   const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE)
+  const [fontFamily, setFontFamily] = useState<OverlayFontFamily>(DEFAULT_FONT_FAMILY)
+  const [penType, setPenType] = useState<PenType>(DEFAULT_PEN_TYPE)
   const [interactive, setInteractive] = useState(true)
   const [textEditor, setTextEditor] = useState<TextEditor | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
 
   // Latest text settings for the commit path, which may run after a state change.
-  const textSizeRef = useRef({ fontSize, color })
+  const textSizeRef = useRef({ fontSize, color, fontFamily })
   useEffect(() => {
-    textSizeRef.current = { fontSize, color }
-  }, [fontSize, color])
+    textSizeRef.current = { fontSize, color, fontFamily }
+  }, [fontSize, color, fontFamily])
 
   const scheduleDraw = useCallback((): void => {
     if (frameRef.current === null) {
@@ -160,9 +165,12 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         tool: 'text',
         text: value,
         fontSize: size.fontSize,
+        fontFamily: size.fontFamily,
         color: size.color,
         width: 1,
-        textWidth: context ? measureText(context, value, size.fontSize) : undefined,
+        textWidth: context
+          ? measureText(context, value, size.fontSize, size.fontFamily)
+          : undefined,
         points: [{ x: editor.x, y: editor.y }]
       })
       markChanged()
@@ -233,7 +241,10 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
       } else if (tool === 'eraser') {
         eraseAt(point)
       } else {
-        draftRef.current = { tool: shape, color, width, points: [point] }
+        draftRef.current =
+          shape === 'pen'
+            ? { tool: shape, color, width, penType, points: [point] }
+            : { tool: shape, color, width, points: [point] }
         scheduleDraw()
       }
       event.preventDefault()
@@ -245,6 +256,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
       interactive,
       markChanged,
       openTextEditor,
+      penType,
       pointFromEvent,
       scheduleCursor,
       scheduleDraw,
@@ -420,6 +432,12 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
           break
         case 'fontSize':
           setFontSize(command.fontSize)
+          break
+        case 'penType':
+          setPenType(command.penType)
+          break
+        case 'fontFamily':
+          setFontFamily(command.fontFamily)
           break
         case 'undo':
           closeTextEditor(true)
@@ -646,7 +664,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
             left: textEditor.x,
             top: textEditor.y,
             color,
-            font: textFont(fontSize),
+            font: textFont(fontSize, fontFamily),
             lineHeight: 1.25
           }}
           onKeyDown={handleTextKeyDown}
