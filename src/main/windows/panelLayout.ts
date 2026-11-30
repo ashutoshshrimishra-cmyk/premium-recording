@@ -171,6 +171,23 @@ export function resizeHeightKeepingEdge(bounds: Rect, height: number, dock: Pane
   return { ...bounds, y, height }
 }
 
+/**
+ * Top-left corner the edge-docked panel has when collapsed, keeping its docked edge. The panel
+ * always reopens collapsed, so saving this (instead of the expanded corner) keeps a right or
+ * bottom docked panel from moving inwards on every recording.
+ */
+export function collapsedPanelOrigin(bounds: Rect, dock: PanelDock): { x: number; y: number } {
+  if (dock === 'left' || dock === 'right') {
+    const { x, y } = resizeKeepingEdge(bounds, PANEL_TOOLS_WIDTH, dock)
+    return { x, y }
+  }
+  if (dock === 'top' || dock === 'bottom') {
+    const { x, y } = resizeHeightKeepingEdge(bounds, PANEL_HORIZONTAL_HEIGHT, dock)
+    return { x, y }
+  }
+  return { x: bounds.x, y: bounds.y }
+}
+
 /** Extra width of the round panel while its options popover is open. */
 export const ROUND_POPOVER_EXTRA = ROUND_POPOVER_GAP + ROUND_POPOVER_WIDTH
 

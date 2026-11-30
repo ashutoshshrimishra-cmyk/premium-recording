@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   clampToDisplays,
+  collapsedPanelOrigin,
+  PANEL_EXPANDED_WIDTH,
+  PANEL_HORIZONTAL_EXPANDED_HEIGHT,
+  PANEL_HORIZONTAL_HEIGHT,
+  PANEL_TOOLS_WIDTH,
   dockBounds,
   panelSize,
   resizeHeightKeepingEdge,
@@ -116,5 +121,32 @@ describe('horizontal pen row', () => {
     expect(resizeHeightKeepingEdge(area(480, 12, 960, 132), 188, 'top')).toEqual(
       area(480, 12, 960, 188)
     )
+  })
+})
+
+describe('collapsedPanelOrigin', () => {
+  it('saves the collapsed corner of an expanded right dock, so it does not drift inwards', () => {
+    // Expanded right dock: right edge at 1354.
+    const expanded = area(1354 - PANEL_EXPANDED_WIDTH, 40, PANEL_EXPANDED_WIDTH, 600)
+    expect(collapsedPanelOrigin(expanded, 'right')).toEqual({ x: 1354 - PANEL_TOOLS_WIDTH, y: 40 })
+    // Reopened collapsed at that corner, then expanded again: same right edge as before.
+    const reopened = area(1354 - PANEL_TOOLS_WIDTH, 40, PANEL_TOOLS_WIDTH, 600)
+    expect(resizeKeepingEdge(reopened, PANEL_EXPANDED_WIDTH, 'right')).toEqual(expanded)
+  })
+
+  it('saves the collapsed corner of an expanded bottom dock', () => {
+    const expanded = area(100, 700 - PANEL_HORIZONTAL_EXPANDED_HEIGHT, 900, 188)
+    expect(collapsedPanelOrigin(expanded, 'bottom')).toEqual({
+      x: 100,
+      y: 700 - PANEL_HORIZONTAL_HEIGHT
+    })
+  })
+
+  it('keeps left and top docks unchanged', () => {
+    expect(collapsedPanelOrigin(area(12, 30, PANEL_EXPANDED_WIDTH, 600), 'left')).toEqual({
+      x: 12,
+      y: 30
+    })
+    expect(collapsedPanelOrigin(area(200, 12, 900, 188), 'top')).toEqual({ x: 200, y: 12 })
   })
 })

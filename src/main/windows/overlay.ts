@@ -39,6 +39,7 @@ import {
   panelSize,
   parseStoredDock,
   roundBounds,
+  collapsedPanelOrigin,
   roundCircleOrigin,
   roundOriginFromCenter,
   roundShapeRects,
@@ -290,7 +291,8 @@ function restorePanelBounds(display: Display, dock: PanelDock): Rect {
  */
 function panelAnchor(bounds: Rect): { x: number; y: number } {
   if (panelDock === 'round') return roundCircleOrigin(bounds, panelRoundSide, panelExpanded)
-  return { x: bounds.x, y: bounds.y }
+  // The panel reopens collapsed, so the collapsed corner is saved (see collapsedPanelOrigin).
+  return collapsedPanelOrigin(bounds, panelDock)
 }
 
 /**
