@@ -21,6 +21,13 @@ win:
   # signing certificate (win.signtoolOptions) once a publisher is decided.
   icon: build/icon.ico
 nsis:
+  # Step-by-step installer wizard (license, install folder, progress, finish)
+  # instead of the silent one-click installer.
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  license: LICENSE
+  createStartMenuShortcut: true
+  runAfterFinish: true
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
   installerHeaderIcon: build/icon.ico
