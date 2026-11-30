@@ -197,12 +197,15 @@ export function roundOriginFromCenter(bounds: Rect): { x: number; y: number } {
 /**
  * Window bounds of the round panel with its circle at `circle`. The circle is kept inside the
  * work area. An open popover goes to the right of the circle when it fits, otherwise to the left,
- * so the circle does not move when the popover opens or closes.
+ * so the circle does not move when the popover opens or closes. `keepSide` forces the popover side
+ * (used when only re-fitting to a changed display, because the panel renderer draws its layout for
+ * the side it was last told and would otherwise not match the window shape).
  */
 export function roundBounds(
   circle: { x: number; y: number },
   expanded: boolean,
-  workArea: Rect
+  workArea: Rect,
+  keepSide?: RoundSide
 ): { bounds: Rect; side: RoundSide } {
   const size = Math.min(ROUND_SIZE, workArea.width, workArea.height)
   const cx = clamp(circle.x, workArea.x, workArea.x + workArea.width - size)
@@ -210,8 +213,9 @@ export function roundBounds(
   if (!expanded) return { bounds: { x: cx, y: cy, width: size, height: size }, side: 'right' }
   const roomRight = workArea.x + workArea.width - (cx + size)
   const roomLeft = cx - workArea.x
-  const side: RoundSide =
-    roomRight >= ROUND_POPOVER_EXTRA
+  const side: RoundSide = keepSide
+    ? keepSide
+    : roomRight >= ROUND_POPOVER_EXTRA
       ? 'right'
       : roomLeft >= ROUND_POPOVER_EXTRA
         ? 'left'

@@ -174,6 +174,18 @@ describe('round panel window', () => {
     expect(open.x + open.width).toBeLessThanOrEqual(500)
   })
 
+  it('keeps the popover side when re-fitting to a smaller display', () => {
+    const circle = { x: 1300, y: 200 }
+    expect(roundBounds(circle, true, work).side).toBe('right')
+    const small = area(0, 0, 1366, 728)
+    // Without keepSide the side would flip, mismatching the layout the panel renderer shows.
+    expect(roundBounds(circle, true, small).side).toBe('left')
+    const { bounds, side } = roundBounds(circle, true, small, 'right')
+    expect(side).toBe('right')
+    expect(bounds.x).toBeGreaterThanOrEqual(0)
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(1366)
+  })
+
   it('centers the circle on the previous panel when switching layouts', () => {
     expect(roundOriginFromCenter(area(1824, 130, 84, 780))).toEqual({
       x: 1866 - ROUND_SIZE / 2,

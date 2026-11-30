@@ -315,13 +315,23 @@ function applyPanelShape(win: BrowserWindow, bounds: Rect): void {
 }
 
 /** Bounds of the round panel for its current circle, popover state and display. */
-function roundPanelBounds(current: Rect, expanded: boolean, fromLayout: PanelDock): Rect {
+function roundPanelBounds(
+  current: Rect,
+  expanded: boolean,
+  fromLayout: PanelDock,
+  keepSide = false
+): Rect {
   const circle =
     fromLayout === 'round'
       ? roundCircleOrigin(current, panelRoundSide, panelExpanded)
       : roundOriginFromCenter(current)
   const display = screen.getDisplayMatching(current)
-  const { bounds, side } = roundBounds(circle, expanded, display.workArea)
+  const { bounds, side } = roundBounds(
+    circle,
+    expanded,
+    display.workArea,
+    keepSide && expanded ? panelRoundSide : undefined
+  )
   panelRoundSide = side
   return bounds
 }
@@ -605,7 +615,8 @@ function keepPanelOnScreen(): void {
     const current = toolbarWindow.getBounds()
     const next =
       panelDock === 'round'
-        ? roundPanelBounds(current, panelExpanded, 'round')
+        ? // The renderer is not told about a side change here, so the popover side stays.
+          roundPanelBounds(current, panelExpanded, 'round', true)
         : clampToDisplays(current, workAreas())
     if (
       next.x !== current.x ||
