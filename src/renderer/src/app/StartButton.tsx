@@ -37,6 +37,12 @@ export const StartButton = memo(function StartButton() {
   const [countdown, setCountdown] = useState<number | null>(null)
   const [micPrompt, setMicPrompt] = useState<MicFailure | undefined>(undefined)
   const micResolveRef = useRef<((choice: MicChoice) => void) | undefined>(undefined)
+  // The countdown awaits for seconds; afterwards it must start with the source, region and
+  // settings chosen by then, not the ones from the render where it began.
+  const latestStartRef = useRef<{ start: () => Promise<void>; enabled: boolean }>({
+    start: () => Promise.resolve(),
+    enabled: false
+  })
 
   useEffect(() => {
     void window.api
@@ -180,6 +186,10 @@ export const StartButton = memo(function StartButton() {
       )
       setCountdown(null)
       if (!finished) return
+      const latest = latestStartRef.current
+      if (!latest.enabled) return
+      await latest.start()
+      return
     }
     await start()
   }
@@ -208,6 +218,7 @@ export const StartButton = memo(function StartButton() {
     captureMode === 'window' ? sourceId.startsWith('window:') : sourceId.startsWith('screen:')
   const enabled =
     sourceMatchesMode && saveDir.length > 0 && (captureMode !== 'region' || region !== undefined)
+  latestStartRef.current = { start, enabled }
   const isActive = status !== 'idle'
   const counting = countdown !== null
   shortcutHandlerRef.current = (action): void => {
