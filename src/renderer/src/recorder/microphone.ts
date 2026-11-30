@@ -21,6 +21,8 @@ export interface MicrophoneChain {
   deviceLabel: string
   /** Set when AI noise removal was requested but could not be used. */
   warning?: string
+  /** Technical reason behind `warning`, for the log only. */
+  warningDetail?: string
   contextState: string
   /** True once the failsafe switched the output from the processed chain to the raw signal. */
   isBypassed: () => boolean
@@ -66,7 +68,7 @@ export async function openMicrophone(options: MicrophoneOptions): Promise<Microp
   )
   const rawTrack = stream.getAudioTracks()[0]
   const deviceLabel = rawTrack?.label ?? ''
-  const plain = (warning?: string): MicrophoneChain => {
+  const plain = (warning?: string, warningDetail?: string): MicrophoneChain => {
     // A lightweight tap keeps the meter alive when denoising is unavailable. It is not connected to any output.
     let meterContext: AudioContext | undefined
     let analyser: AnalyserNode | undefined
@@ -88,6 +90,7 @@ export async function openMicrophone(options: MicrophoneOptions): Promise<Microp
       denoised: false,
       deviceLabel,
       warning,
+      warningDetail,
       contextState: meterContext?.state ?? 'none',
       isBypassed: () => false,
       setProcessedActive: () => undefined,
@@ -237,6 +240,6 @@ export async function openMicrophone(options: MicrophoneOptions): Promise<Microp
     console.error('AI noise removal unavailable, using the basic microphone stream', error)
     void context?.close().catch(() => undefined)
     const detail = error instanceof Error ? error.message : String(error)
-    return plain(`AI noise removal could not start (${detail}). Using standard noise suppression.`)
+    return plain('AI noise removal is not available. Using basic noise removal.', detail)
   }
 }

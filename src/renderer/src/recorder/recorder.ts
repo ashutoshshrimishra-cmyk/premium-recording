@@ -29,7 +29,7 @@ import { PROBE_BYTE_LIMIT, probeSlice } from './probeBytes'
 import { sourceKindOf } from '../../../shared/sourceId'
 import { detectAudioTrack } from '../../../shared/containerProbe'
 import { formatBytes } from '../../../shared/recentRecordings'
-import { createEmptyDiagnostics, type RecordingDiagnostics } from './diagnostics'
+import { createEmptyDiagnostics, formatDiagnostics, type RecordingDiagnostics } from './diagnostics'
 
 export interface RecorderCallbacks {
   onStatus: (status: 'starting' | 'recording' | 'paused' | 'stopping') => void
@@ -185,14 +185,13 @@ export class ScreenRecorder {
           deviceId: options.audioDeviceId,
           noiseSuppression: options.noiseSuppression
         })
-      let videoOnlyReason = ''
       try {
         if (options.onMicFailure) {
           const ask = options.onMicFailure
           const result = await openMicrophoneWithFallback(
             open,
             (failure) => {
-              videoOnlyReason = failure.message
+              this.log(`Microphone failed (${failure.kind}): ${failure.detail}`)
               return ask(failure)
             },
             () => this.stopped
@@ -200,7 +199,7 @@ export class ScreenRecorder {
           microphone = result.microphone
           if (result.videoOnly) {
             this.diagnostics.audio.requested = false
-            this.warn(`Recording without audio: ${videoOnlyReason}`)
+            this.warn('Recording without audio.')
           }
         } else {
           microphone = await open()
@@ -234,10 +233,12 @@ export class ScreenRecorder {
         'No microphone audio was captured. Check the microphone selection and permission.'
       )
     }
+    if (microphone?.warningDetail)
+      this.log(`Noise removal unavailable: ${microphone.warningDetail}`)
     if (microphone?.warning) this.warn(microphone.warning)
     if (microphone) {
       microphone.onBypass = (): void => {
-        this.warn('Noise removal produced no sound, so the raw microphone signal is used instead.')
+        this.warn('Noise removal stopped. Using the plain microphone.')
         this.log('Audio failsafe: switched to the raw microphone signal')
       }
       // The video keeps recording when the microphone goes away. The user decides when to stop.
@@ -286,9 +287,10 @@ export class ScreenRecorder {
     }
     const fullScreen = !options.region && sourceKindOf(options.sourceId) === 'screen'
     if (fullScreen && (width < options.width || height < options.height)) {
-      this.warn(
-        `The screen delivered ${width}x${height}, below the requested ${options.width}x${options.height}.`
+      this.log(
+        `Screen delivered ${width}x${height}, below the requested ${options.width}x${options.height}`
       )
+      this.warn('Recording at a lower resolution than chosen.')
     }
     this.log(`Recorder created: ${mimeType} ${width}x${height}@${fps} ${bitrate} bps`)
     this.mediaRecorder = recorder
@@ -298,11 +300,12 @@ export class ScreenRecorder {
       if (this.stopped) return
       const free = formatBytes(status.availableBytes)
       if (status.level === 'low') {
-        this.warn(`Low disk space: ${free} left on the save drive. Free up space or stop soon.`)
+        this.warn(`Low disk space: ${free} left.`)
         return
       }
       // A warning, not an error message: the "Saved" message that follows must not replace it.
-      this.warn(`Disk almost full: only ${free} left, so the recording was stopped and saved.`)
+      this.log(`Disk almost full (${free} left), stopping`)
+      this.warn('Disk is full. Recording stopped and saved.')
       void this.stop()
     })
 
@@ -322,22 +325,19 @@ export class ScreenRecorder {
       this.chunkWriter = new RecordingChunkWriter(
         (data) => window.api.recordingChunk({ sessionId: started.sessionId, data }),
         (error) => {
-          this.callbacks.onError(`Chunk write failed: ${ipcErrorMessage(error)}`)
+          this.log(`Chunk write failed: ${ipcErrorMessage(error)}`)
+          this.callbacks.onError('Writing to disk failed. Recording stopped.')
           void this.stop()
         },
         {
-          onWarning: () =>
-            this.warn(
-              'Disk writes are falling behind. The recording may stop if the disk stays slow; close other heavy programs or pick a faster drive.'
-            )
+          onWarning: () => this.warn('The disk is too slow. The recording may stop.')
         }
       )
 
       recorder.ondataavailable = (event): void => this.chunkWriter?.enqueue(event.data)
       recorder.onerror = (event): void => {
-        this.callbacks.onError(
-          `MediaRecorder error: ${String(event.error?.message || 'unknown error')}`
-        )
+        this.log(`MediaRecorder error: ${String(event.error?.message || 'unknown error')}`)
+        this.callbacks.onError('Recording failed and was stopped.')
         void this.stop()
       }
       recorder.onstop = (): void => void this.finishStop(mimeType)
@@ -463,11 +463,7 @@ export class ScreenRecorder {
       error: overlay.error ?? ''
     }
     this.log(`Overlay: canvas ${overlay.canvas}, panel ${overlay.toolbar} ${overlay.error ?? ''}`)
-    if (!overlay.toolbar) {
-      this.warn(
-        `The annotation panel could not be shown (${overlay.error || 'unknown reason'}). Use Stop in this window to finish the recording.`
-      )
-    }
+    if (!overlay.toolbar) this.warn('Annotation panel could not open.')
   }
 
   /** Lets the annotation panel mute the microphone and toggle AI noise removal, and feeds it the level. */
@@ -505,8 +501,14 @@ export class ScreenRecorder {
       .catch(() => undefined)
   }
 
+  /** Writes the diagnostics to the log. They are not shown in the window. */
+  private logDiagnostics(stage: string): void {
+    this.log(`Diagnostics (${stage}): ${formatDiagnostics(this.diagnostics).join(' | ')}`)
+  }
+
   private startDiagnostics(): void {
     this.emitDiagnostics()
+    this.logDiagnostics('start')
     this.diagnosticsTimer = setInterval(() => this.emitDiagnostics(), DIAGNOSTICS_INTERVAL_MS)
   }
 
@@ -527,7 +529,7 @@ export class ScreenRecorder {
     for (const probe of outcome.probes) this.log(`Audio probe ${probe.mime}: ${probe.result}`)
     this.diagnostics.audio.probes = outcome.probes
     if (outcome.audioUnproven && outcome.probes.every((probe) => probe.result !== 'unknown')) {
-      this.warn('Audio could not be added to the recording on this PC')
+      this.warn('Audio may not be recorded on this PC.')
     }
     return outcome.mime
   }
@@ -597,11 +599,14 @@ export class ScreenRecorder {
           this.callbacks.onFile(outcome.filePath)
           await this.verifySavedFile(outcome.filePath)
         } else {
-          this.callbacks.onError(outcome.message)
+          this.log(`Save failed: ${outcome.message}`)
+          this.callbacks.onError(outcome.userMessage)
         }
       }
+      this.logDiagnostics('final')
     } catch (error) {
-      this.callbacks.onError(`Saving the recording failed: ${ipcErrorMessage(error)}`)
+      this.log(`Saving the recording failed: ${ipcErrorMessage(error)}`)
+      this.callbacks.onError('Recording could not be saved.')
     } finally {
       // Always leave the stopping state, whatever happened above.
       this.cleanup()
@@ -616,7 +621,7 @@ export class ScreenRecorder {
       this.diagnostics.audio.fileHasAudio =
         probe === 'present' ? 'yes' : probe === 'absent' ? 'no' : 'unknown'
       this.log(`Saved file audio check: ${probe}`)
-      if (probe === 'absent') this.warn('The saved file has no audio track.')
+      if (probe === 'absent') this.warn('Saved without audio.')
     } catch (error) {
       this.diagnostics.audio.fileHasAudio = 'unknown'
       this.log(`Saved file audio check failed: ${String(error)}`)

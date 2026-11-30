@@ -5,12 +5,12 @@ import { meterLevelFromSamples, smoothMeter } from '../recorder/audioMath'
 
 function micErrorMessage(reason: unknown): string {
   if (reason instanceof DOMException && reason.name === 'NotAllowedError') {
-    return 'Microphone access was blocked. Allow microphone access in Windows privacy settings.'
+    return 'Microphone access is blocked.'
   }
   if (reason instanceof DOMException && reason.name === 'NotFoundError') {
-    return 'No microphone was found.'
+    return 'No microphone found.'
   }
-  return reason instanceof Error ? reason.message : 'The microphone could not be opened'
+  return 'Microphone could not be opened.'
 }
 
 /** Live input level for the selected microphone, so the user can see that it works. */
@@ -101,7 +101,10 @@ export const AudioSelect = memo(function AudioSelect() {
         useRecorderStore.getState().setAudioDeviceId('default')
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Microphones could not be listed')
+      void window.api
+        .diagnosticsLog(`Microphone list failed: ${String(reason)}`)
+        .catch(() => undefined)
+      setError('Microphones could not be listed.')
     }
   }, [])
 

@@ -145,6 +145,7 @@ describe('chunk write failure handling', () => {
     expect(await closeRecordingFile(stop, undefined)).toEqual({
       kind: 'error',
       message: 'gone',
+      userMessage: 'Recording could not be saved.',
       keptAtPath: false
     })
   })

@@ -78,8 +78,8 @@ export const RegionSelector = memo(function RegionSelector({ thumbnail }: { thum
       <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--muted)]">
         <span>
           {region
-            ? `Region ${Math.round(region.width * 100)}% x ${Math.round(region.height * 100)}% of the screen`
-            : 'Drag on the preview to choose the area to record.'}
+            ? `Region ${Math.round(region.width * 100)}% x ${Math.round(region.height * 100)}%`
+            : 'Drag on the preview to pick an area.'}
         </span>
         {region && (
           <button

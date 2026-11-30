@@ -4,7 +4,10 @@ export type MicFailureKind = 'denied' | 'not-found' | 'in-use' | 'other'
 
 export interface MicFailure {
   kind: MicFailureKind
+  /** One short line for the user. */
   message: string
+  /** Technical detail for the log. */
+  detail: string
 }
 
 export class RecordingCancelledError extends Error {
@@ -21,26 +24,17 @@ export function classifyMicFailure(error: unknown): MicFailure {
     typeof error === 'object' && error !== null && 'name' in error
       ? String((error as { name: unknown }).name)
       : ''
+  const detail = `${name ? `${name}: ` : ''}${error instanceof Error ? error.message : String(error)}`
   if (name === 'NotAllowedError' || name === 'SecurityError') {
-    return {
-      kind: 'denied',
-      message: 'Microphone access was denied. Allow microphone access for this app in Windows.'
-    }
+    return { kind: 'denied', message: 'Microphone access is blocked.', detail }
   }
   if (name === 'NotFoundError' || name === 'OverconstrainedError') {
-    return {
-      kind: 'not-found',
-      message: 'The selected microphone was not found. It may be unplugged or disabled.'
-    }
+    return { kind: 'not-found', message: 'Microphone not found.', detail }
   }
   if (name === 'NotReadableError' || name === 'AbortError') {
-    return {
-      kind: 'in-use',
-      message: 'The microphone could not be opened. Another app may be using it.'
-    }
+    return { kind: 'in-use', message: 'Microphone is busy in another app.', detail }
   }
-  const detail = error instanceof Error ? error.message : String(error)
-  return { kind: 'other', message: `Could not use the selected microphone: ${detail}` }
+  return { kind: 'other', message: 'Microphone could not be opened.', detail }
 }
 
 export async function openMicrophoneWithFallback<T>(
@@ -67,7 +61,15 @@ export function chunkWriteFailureMessage(error: Error, savedPath?: string): stri
 
 export type StopOutcome =
   | { kind: 'saved'; filePath: string }
-  | { kind: 'error'; message: string; keptAtPath: boolean; preservedPath?: string }
+  | {
+      kind: 'error'
+      /** Technical detail for the log. */
+      message: string
+      /** One short line for the user. */
+      userMessage: string
+      keptAtPath: boolean
+      preservedPath?: string
+    }
 
 /** Result of the main process stop call (see recordingStopOutputSchema). */
 export type StopResult =
@@ -75,6 +77,12 @@ export type StopResult =
   | { ok: false; code: string; message: string; preservedPath?: string }
 
 export const RECOVERY_HINT = 'Use Recover in the "Unfinished recordings" list to save it.'
+
+export const SAVE_FAILED_TEXT = 'Recording could not be saved.'
+export const SAVE_RECOVERABLE_TEXT = 'Saving failed. Use Recover to restore it.'
+export const SAVE_KEPT_TEXT = 'Saving failed, but the file was kept.'
+export const SAVED_PARTLY_TEXT = 'Saved, but part of the recording may be missing.'
+export const NOTHING_RECORDED_TEXT = 'Nothing was recorded.'
 
 /**
  * Closes the recording file. Chunk write errors never request a discard, so the partial data
@@ -100,6 +108,7 @@ export async function closeRecordingFile(
       return {
         kind: 'error',
         message: chunkWriteFailureMessage(chunkWriteError, result.filePath),
+        userMessage: SAVED_PARTLY_TEXT,
         keptAtPath: true
       }
     }
@@ -110,15 +119,19 @@ export async function closeRecordingFile(
     return {
       kind: 'error',
       message: chunkWriteError ? chunkWriteFailureMessage(chunkWriteError) : result.message,
+      userMessage:
+        result.code === 'empty' && !chunkWriteError ? NOTHING_RECORDED_TEXT : SAVE_FAILED_TEXT,
       keptAtPath: false
     }
   }
   const reason = chunkWriteError
     ? `Chunk write failed: ${chunkWriteError.message}. ${result.message}`
     : result.message
+  const recoverable = /\.part$/i.test(preservedPath)
   return {
     kind: 'error',
-    message: /\.part$/i.test(preservedPath) ? `${reason}. ${RECOVERY_HINT}` : reason,
+    message: recoverable ? `${reason}. ${RECOVERY_HINT}` : reason,
+    userMessage: recoverable ? SAVE_RECOVERABLE_TEXT : SAVE_KEPT_TEXT,
     keptAtPath: true,
     preservedPath
   }

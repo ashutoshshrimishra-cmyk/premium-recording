@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, RotateCcw } from 'lucide-react'
+import { ArrowLeft, FileText, RotateCcw } from 'lucide-react'
 import { useRecorderStore } from './store'
 import { ResolutionFpsPicker } from './ResolutionFpsPicker'
 import { AudioSelect } from './AudioSelect'
@@ -29,16 +29,12 @@ function Section(props: { title: string; children: React.ReactNode }): React.JSX
 
 function Switch(props: {
   label: string
-  hint?: string
   checked: boolean
   onChange: (value: boolean) => void
 }): React.JSX.Element {
   return (
     <div className="flex items-center justify-between gap-4">
-      <div>
-        <div className="text-sm">{props.label}</div>
-        {props.hint && <p className="mt-0.5 text-xs text-[var(--muted)]">{props.hint}</p>}
-      </div>
+      <div className="text-sm">{props.label}</div>
       <button
         type="button"
         role="switch"
@@ -96,13 +92,11 @@ const Behaviour = memo(function Behaviour() {
       />
       <Switch
         label="Cursor highlight and click effect"
-        hint="Turn off to start every recording without the yellow halo and click ring."
         checked={cursorEffect}
         onChange={(value) => setBehaviour({ cursorEffect: value })}
       />
       <Switch
         label="Start with drawing tools active"
-        hint="Turn off to start in mouse mode, so you can use the desktop right away."
         checked={annotationStartsActive}
         onChange={(value) => setBehaviour({ annotationStartsActive: value })}
       />
@@ -194,8 +188,7 @@ const Shortcuts = memo(function Shortcuts() {
   return (
     <Section title="Shortcuts">
       <p className="-mt-2 text-xs text-[var(--muted)]">
-        Click a shortcut, then press the new key combination. Escape cancels. Shortcuts work while
-        another app is in front.
+        Click a shortcut, then press the new keys.
       </p>
       {SHORTCUT_ACTIONS.map((action) => (
         <div key={action}>
@@ -266,6 +259,16 @@ export const SettingsView = memo(function SettingsView() {
         </Section>
         <Behaviour />
         <Shortcuts />
+        <div>
+          <button
+            type="button"
+            onClick={() => void window.api.diagnosticsShowLog().catch(() => undefined)}
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-xs"
+          >
+            <FileText className="size-3.5" aria-hidden="true" />
+            Open log folder
+          </button>
+        </div>
       </div>
     </div>
   )

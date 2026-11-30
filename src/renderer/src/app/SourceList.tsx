@@ -29,13 +29,10 @@ export const SourceList = memo(function SourceList() {
         setSelectedSourceId('')
       }
     } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : kind === 'window'
-            ? 'Windows could not be loaded'
-            : 'Screens could not be loaded'
-      )
+      void window.api
+        .diagnosticsLog(`Loading ${kind} sources failed: ${String(reason)}`)
+        .catch(() => undefined)
+      setError(kind === 'window' ? 'Windows could not be loaded.' : 'Screens could not be loaded.')
     } finally {
       setLoading(false)
     }
@@ -55,8 +52,7 @@ export const SourceList = memo(function SourceList() {
     <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--panel)] p-2">
       {captureMode === 'window' && (
         <p className="mb-2 px-1 text-[11px] text-[var(--muted)]">
-          Window mode records only that window. Annotation overlay and cursor effect are available
-          in Screen and Region mode.
+          No drawing tools in Window mode.
         </p>
       )}
       <div className="mb-2 flex items-center justify-between px-1">

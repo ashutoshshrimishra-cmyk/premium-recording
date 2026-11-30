@@ -4,8 +4,9 @@ import { useRecorderStore } from './store'
 import { formatBytes } from '../../../shared/recentRecordings'
 import type { AbandonedPart } from '../../../shared/ipc-schemas'
 import { ipcErrorMessage } from '../recorder/ipcError'
+import { fileNameOf, recoveryErrorText } from '../recorder/userMessages'
 
-const fileName = (filePath: string): string => filePath.split(/[\\/]/).pop() ?? filePath
+const fileName = fileNameOf
 
 export const RecoveryBanner = memo(function RecoveryBanner() {
   const saveDir = useRecorderStore((state) => state.saveDir)
@@ -25,11 +26,18 @@ export const RecoveryBanner = memo(function RecoveryBanner() {
     void refresh()
   }, [refresh, saveDir, recoveryRevision])
 
-  const run = async (action: () => Promise<string>): Promise<void> => {
+  const fail = (error: unknown, action: 'recover' | 'delete' | 'show'): void => {
+    void window.api
+      .diagnosticsLog(`Recovery ${action} failed: ${ipcErrorMessage(error, String(error))}`)
+      .catch(() => undefined)
+    setMessage(recoveryErrorText(error, action))
+  }
+
+  const run = async (kind: 'recover' | 'delete', action: () => Promise<string>): Promise<void> => {
     try {
       setMessage(await action())
     } catch (error) {
-      setMessage(ipcErrorMessage(error))
+      fail(error, kind)
     }
     await refresh()
   }
@@ -43,9 +51,7 @@ export const RecoveryBanner = memo(function RecoveryBanner() {
       aria-label="Unfinished recordings"
     >
       {parts.length > 0 && (
-        <div className="mb-1 font-medium text-[var(--muted)]">
-          Unfinished recordings found in your save folder
-        </div>
+        <div className="mb-1 font-medium text-[var(--muted)]">Unfinished recordings</div>
       )}
       <ul className="max-h-24 overflow-y-auto">
         {parts.map((part) => (
@@ -63,9 +69,9 @@ export const RecoveryBanner = memo(function RecoveryBanner() {
               title="Recover"
               aria-label={`Recover ${fileName(part.suggestedFinalPath)}`}
               onClick={() =>
-                void run(async () => {
+                void run('recover', async () => {
                   const { filePath } = await window.api.recoveryRecover(part.partPath)
-                  return `Recovered: ${filePath}`
+                  return `Recovered: ${fileName(filePath)}`
                 })
               }
               className="rounded border border-[var(--border)] p-1.5"
@@ -79,7 +85,7 @@ export const RecoveryBanner = memo(function RecoveryBanner() {
               onClick={() =>
                 void window.api
                   .recoveryShow(part.partPath)
-                  .catch((error: unknown) => setMessage(ipcErrorMessage(error)))
+                  .catch((error: unknown) => fail(error, 'show'))
               }
               className="rounded border border-[var(--border)] p-1.5"
             >
@@ -90,9 +96,9 @@ export const RecoveryBanner = memo(function RecoveryBanner() {
               title="Delete"
               aria-label={`Delete ${fileName(part.partPath)}`}
               onClick={() =>
-                void run(async () => {
+                void run('delete', async () => {
                   await window.api.recoveryDiscard(part.partPath)
-                  return 'Deleted the unfinished recording'
+                  return 'Deleted.'
                 })
               }
               className="rounded border border-[var(--border)] p-1.5"
@@ -102,7 +108,11 @@ export const RecoveryBanner = memo(function RecoveryBanner() {
           </li>
         ))}
       </ul>
-      {message && <div className="mt-1 break-all text-[var(--muted)]">{message}</div>}
+      {message && (
+        <div className="mt-1 truncate text-[var(--muted)]" title={message}>
+          {message}
+        </div>
+      )}
     </div>
   )
 })

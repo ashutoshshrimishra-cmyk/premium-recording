@@ -12,7 +12,7 @@ export const SaveLocation = memo(function SaveLocation() {
   }
 
   return (
-    <div className="mb-3">
+    <div className="mb-1">
       <label className="mb-2 block text-xs font-medium text-[var(--muted)]">Save to</label>
       <button
         type="button"

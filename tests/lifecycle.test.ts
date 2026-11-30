@@ -124,7 +124,7 @@ describe('renderer error text', () => {
   it('names what ended when the video track stops', () => {
     expect(captureEndedMessage('window')).toMatch(/window was closed/)
     expect(captureEndedMessage('screen')).toMatch(/screen was disconnected/)
-    expect(captureEndedMessage('unknown')).toMatch(/ended unexpectedly/)
+    expect(captureEndedMessage('unknown')).toMatch(/capture ended/)
   })
 })
 

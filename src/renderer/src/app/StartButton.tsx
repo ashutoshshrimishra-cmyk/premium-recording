@@ -2,11 +2,12 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { Circle, Pause, Play, Square } from 'lucide-react'
 import { useRecorderStore } from './store'
 import { ScreenRecorder } from '../recorder/recorder'
-import { formatDiagnostics, type RecordingDiagnostics } from '../recorder/diagnostics'
+import type { RecordingDiagnostics } from '../recorder/diagnostics'
 import { runCountdown } from '../recorder/countdown'
 import { showShortcut } from './platform'
 import { RecordingCancelledError, type MicChoice, type MicFailure } from '../recorder/micFallback'
 import { ipcErrorMessage } from '../recorder/ipcError'
+import { fileNameOf, startErrorText } from '../recorder/userMessages'
 
 type RecorderStatus = 'idle' | 'starting' | 'recording' | 'paused' | 'stopping'
 
@@ -30,13 +31,9 @@ export const StartButton = memo(function StartButton() {
   const accumulatedMsRef = useRef(0)
   const [status, setStatus] = useState<RecorderStatus>('idle')
   const [elapsed, setElapsed] = useState(0)
-  const [realFps, setRealFps] = useState(0)
-  const [mimeType, setMimeType] = useState('')
   const [message, setMessage] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
   const [diagnostics, setDiagnostics] = useState<RecordingDiagnostics | undefined>(undefined)
-  const [logPath, setLogPath] = useState('')
-  const [panelInVideo, setPanelInVideo] = useState(false)
   const [countdown, setCountdown] = useState<number | null>(null)
   const [micPrompt, setMicPrompt] = useState<MicFailure | undefined>(undefined)
   const micResolveRef = useRef<((choice: MicChoice) => void) | undefined>(undefined)
@@ -44,13 +41,11 @@ export const StartButton = memo(function StartButton() {
   useEffect(() => {
     void window.api
       .diagnosticsGetInfo()
-      .then((info) => {
-        setLogPath(info.logPath)
-        setPanelInVideo(info.captureMode === 'include-unprotected')
-        void window.api.diagnosticsLog(
-          `Renderer ready: v${__APP_VERSION__} (${__BUILD_COMMIT__}) built ${__BUILD_TIME__} | ${info.platform} ${info.osRelease}`
+      .then((info) =>
+        window.api.diagnosticsLog(
+          `Renderer ready: v${__APP_VERSION__} (${__BUILD_COMMIT__}) built ${__BUILD_TIME__} | ${info.platform} ${info.osRelease} | panel capture ${info.captureMode}`
         )
-      })
+      )
       .catch(() => undefined)
   }, [])
 
@@ -96,8 +91,6 @@ export const StartButton = memo(function StartButton() {
     setWarnings([])
     setDiagnostics(undefined)
     setElapsed(0)
-    setRealFps(0)
-    setMimeType('')
     accumulatedMsRef.current = 0
     statusRef.current = 'idle'
     const dimensions: Record<typeof resolution, [number, number]> = {
@@ -112,10 +105,10 @@ export const StartButton = memo(function StartButton() {
       onWarning: (warning) =>
         setWarnings((current) => (current.includes(warning) ? current : [...current, warning])),
       onDiagnostics: setDiagnostics,
-      onMimeType: setMimeType,
-      onRealFps: setRealFps,
+      onMimeType: () => undefined,
+      onRealFps: () => undefined,
       onFile: (filePath) => {
-        setMessage(`Saved: ${filePath}`)
+        setMessage(`Saved: ${fileNameOf(filePath)}`)
         void rememberRecording(filePath, accumulatedMsRef.current)
       },
       onStopped: () => {
@@ -156,7 +149,10 @@ export const StartButton = memo(function StartButton() {
       statusRef.current = 'idle'
       setStatus('idle')
       if (error instanceof RecordingCancelledError) return
-      setMessage(ipcErrorMessage(error, 'Recording could not start'))
+      void window.api
+        .diagnosticsLog(`Start failed: ${ipcErrorMessage(error, String(error))}`.slice(0, 1900))
+        .catch(() => undefined)
+      setMessage(startErrorText(error))
     }
   }
 
@@ -195,7 +191,10 @@ export const StartButton = memo(function StartButton() {
   const stop = (): void => {
     answerMic('cancel')
     recorderRef.current?.stop().catch((error: unknown) => {
-      setMessage(`Stopping failed: ${ipcErrorMessage(error)}`)
+      void window.api
+        .diagnosticsLog(`Stop failed: ${ipcErrorMessage(error, String(error))}`.slice(0, 1900))
+        .catch(() => undefined)
+      setMessage('Could not stop the recording.')
       if (timerRef.current) clearInterval(timerRef.current)
       timerRef.current = undefined
       recorderRef.current = undefined
@@ -227,10 +226,10 @@ export const StartButton = memo(function StartButton() {
   const timer = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
 
   return (
-    <div>
-      {isActive && (
-        <div className="mb-2 rounded-lg border border-[var(--border)] bg-[var(--panel-hover)] px-3 py-2 text-xs">
-          <div className="flex items-center justify-between">
+    <div className="flex min-h-0 flex-col">
+      <div className="min-h-0 shrink overflow-y-auto">
+        {isActive && (
+          <div className="mb-2 rounded-lg border border-[var(--border)] bg-[var(--panel-hover)] px-3 py-2 text-xs">
             <span>
               {status === 'paused'
                 ? 'Paused'
@@ -241,133 +240,92 @@ export const StartButton = memo(function StartButton() {
                     : 'Recording'}{' '}
               {timer}
             </span>
-            <span>{realFps.toFixed(1)} real FPS</span>
+            {status === 'stopping' && (
+              <div
+                className="mt-2 h-1.5 overflow-hidden rounded bg-[var(--border)]"
+                role="progressbar"
+                aria-label="Saving recording"
+              >
+                <div className="h-full w-1/3 animate-pulse rounded bg-[var(--accent)]" />
+              </div>
+            )}
+            {diagnostics?.audio.requested && (
+              <div
+                className="mt-2 h-1.5 overflow-hidden rounded bg-[var(--border)]"
+                aria-label="Microphone level"
+              >
+                <div
+                  className="h-full bg-[var(--accent)]"
+                  style={{ width: `${Math.round(micLevel * 100)}%` }}
+                />
+              </div>
+            )}
           </div>
-          {status === 'stopping' && (
-            <div
-              className="mt-2 h-1.5 overflow-hidden rounded bg-[var(--border)]"
-              role="progressbar"
-              aria-label="Saving recording"
-            >
-              <div className="h-full w-1/3 animate-pulse rounded bg-[var(--accent)]" />
-            </div>
-          )}
-          {mimeType && (
-            <div className="mt-1 text-[var(--muted)]">
-              {mimeType.includes('mp4') ? 'MP4' : 'WebM'} · {mimeType}
-            </div>
-          )}
-          <div className="mt-1 text-[var(--muted)]">
-            The annotation panel is on the right side of the screen. Drag it to move it or use its
-            dock buttons. It is not recorded. Mouse mode lets you use the desktop ·{' '}
-            {showShortcut(shortcuts.toggleAnnotation)} toggles it ·{' '}
-            {showShortcut(shortcuts.startStop)} stops · {showShortcut(shortcuts.pauseResume)} pauses
-          </div>
-        </div>
-      )}
-      {isActive && diagnostics?.audio.requested && (
-        <div className="mb-2" aria-label="Microphone level">
-          <div className="h-1.5 overflow-hidden rounded bg-[var(--border)]">
-            <div
-              className="h-full bg-[var(--accent)]"
-              style={{ width: `${Math.round(micLevel * 100)}%` }}
-            />
-          </div>
-        </div>
-      )}
-      {warnings.length > 0 && (
-        <ul
-          role="alert"
-          className="mb-2 list-disc rounded-lg border border-red-500/60 py-2 pr-3 pl-7 text-xs text-red-400"
-        >
-          {warnings.map((warning) => (
-            <li key={warning}>{warning}</li>
-          ))}
-        </ul>
-      )}
-      {panelInVideo && (
-        <p className="mb-2 text-[11px] text-[var(--muted)]">
-          This Windows version cannot hide the annotation panel from screen capture, so the panel
-          will appear in the recording. Update Windows to 10 version 2004 or later, or move the
-          panel to a second display, to keep it out of the video.
-        </p>
-      )}
-      {diagnostics && (
-        <div className="mb-2 rounded-lg border border-[var(--border)] px-3 py-2 font-mono text-[11px] leading-relaxed text-[var(--muted)]">
-          {formatDiagnostics(diagnostics).map((line) => (
-            <div
-              key={line}
-              className={line.includes('file has audio: NO') ? 'text-red-400' : undefined}
-            >
-              {line}
-            </div>
-          ))}
-        </div>
-      )}
-      {logPath && (
-        <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
-          <span className="truncate" title={logPath}>
-            Log: {logPath}
-          </span>
-          <button
-            type="button"
-            onClick={() => void window.api.diagnosticsShowLog()}
-            className="shrink-0 rounded border border-[var(--border)] px-2 py-1"
+        )}
+        {warnings.length > 0 && (
+          <ul
+            role="alert"
+            className="mb-2 rounded-lg border border-red-500/60 px-3 py-2 text-xs text-red-400"
           >
-            Open log folder
-          </button>
-        </div>
-      )}
-      {micPrompt && (
-        <div
-          role="alertdialog"
-          aria-label="Microphone problem"
-          className="mb-2 rounded-lg border border-red-500/60 px-3 py-2 text-xs"
-        >
-          <p className="mb-2 text-red-400">{micPrompt.message}</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => answerMic('retry')}
-              className="rounded border border-[var(--border)] px-2 py-1"
-            >
-              Try again
-            </button>
-            <button
-              type="button"
-              onClick={() => answerMic('video-only')}
-              className="rounded border border-[var(--border)] px-2 py-1"
-            >
-              Record without audio
-            </button>
-            <button
-              type="button"
-              onClick={() => answerMic('cancel')}
-              className="rounded border border-[var(--border)] px-2 py-1"
-            >
-              Cancel
-            </button>
+            {warnings.map((warning) => (
+              <li key={warning} className="truncate" title={warning}>
+                {warning}
+              </li>
+            ))}
+          </ul>
+        )}
+        {micPrompt && (
+          <div
+            role="alertdialog"
+            aria-label="Microphone problem"
+            className="mb-2 rounded-lg border border-red-500/60 px-3 py-2 text-xs"
+          >
+            <p className="mb-2 truncate text-red-400">{micPrompt.message}</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => answerMic('retry')}
+                className="rounded border border-[var(--border)] px-2 py-1"
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                onClick={() => answerMic('video-only')}
+                className="rounded border border-[var(--border)] px-2 py-1"
+              >
+                Record without audio
+              </button>
+              <button
+                type="button"
+                onClick={() => answerMic('cancel')}
+                className="rounded border border-[var(--border)] px-2 py-1"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
-        </div>
-      )}
-      {message && (
-        <div
-          role="status"
-          className="mb-2 rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]"
-        >
-          {message}
-        </div>
-      )}
+        )}
+        {message && (
+          <div
+            role="status"
+            title={message}
+            className="mb-2 truncate rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]"
+          >
+            {message}
+          </div>
+        )}
+      </div>
       {!isActive && counting ? (
         <button
           type="button"
           onClick={cancelCountdown}
-          className="flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-[var(--accent)] text-sm font-semibold"
+          className="flex h-11 w-full shrink-0 items-center justify-center gap-3 rounded-lg border border-[var(--accent)] text-sm font-semibold"
         >
           <span className="text-2xl tabular-nums" role="timer" aria-live="polite">
             {countdown}
           </span>
-          Recording starts, click to cancel ({showShortcut(shortcuts.startStop)})
+          Click to cancel
         </button>
       ) : !isActive ? (
         <button
@@ -375,7 +333,7 @@ export const StartButton = memo(function StartButton() {
           disabled={!enabled}
           title={`Start recording (${showShortcut(shortcuts.startStop)})`}
           onClick={() => void begin()}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] text-sm font-semibold text-white hover:bg-[var(--accent-hover)] disabled:bg-[var(--border)] disabled:text-[var(--muted)]"
+          className="flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] text-sm font-semibold text-white hover:bg-[var(--accent-hover)] disabled:bg-[var(--border)] disabled:text-[var(--muted)]"
         >
           <Circle className="size-4" aria-hidden="true" />
           {captureMode === 'window'
@@ -388,7 +346,7 @@ export const StartButton = memo(function StartButton() {
           </span>
         </button>
       ) : (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid shrink-0 grid-cols-3 gap-2">
           {status === 'paused' ? (
             <button
               type="button"

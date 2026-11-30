@@ -20,9 +20,7 @@ export const Header = memo(function Header() {
         <circle cx="16" cy="16" r="5.8" fill="#ef4444" />
       </svg>
       <span className="text-sm font-semibold tracking-tight">Premium Recording</span>
-      <span className="ml-auto text-[11px] text-[var(--muted)]" title={`Built ${__BUILD_TIME__}`}>
-        v{__APP_VERSION__} ({__BUILD_COMMIT__}) · {__BUILD_TIME__.slice(0, 16).replace('T', ' ')}
-      </span>
+      <span className="ml-auto text-[11px] text-[var(--muted)]">v{__APP_VERSION__}</span>
       <button
         type="button"
         onClick={() => setView(view === 'settings' ? 'main' : 'settings')}

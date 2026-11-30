@@ -247,14 +247,15 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
 
   const sendMic = useCallback((command: MicCommand): void => {
     window.api.panelSendMicCommand(command).catch((error: unknown) => {
-      setMessage(error instanceof Error ? error.message : 'The microphone command failed')
+      console.error('Microphone command failed', error)
+      setMessage('Microphone did not respond.')
     })
   }, [])
 
   const send = useCallback((command: OverlayCommand): void => {
     window.api.overlaySendCommand(command).catch((error: unknown) => {
       console.error('Annotation command failed', error)
-      setMessage(error instanceof Error ? error.message : 'The annotation command failed')
+      setMessage('That did not work.')
     })
   }, [])
 
@@ -320,7 +321,8 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
         setRoundSide(layout.roundSide)
       })
       .catch((error: unknown) => {
-        setMessage(error instanceof Error ? error.message : 'The panel could not be moved')
+        console.error('Panel layout failed', error)
+        setMessage('Panel could not be moved.')
       })
   }
 
@@ -368,12 +370,13 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
       .then((requested) => {
         if (!requested) {
           setStopping(false)
-          setMessage('The recording is no longer active')
+          setMessage('Recording is not running.')
         }
       })
       .catch((error: unknown) => {
         setStopping(false)
-        setMessage(error instanceof Error ? error.message : 'Could not stop the recording')
+        console.error('Stop request failed', error)
+        setMessage('Could not stop the recording.')
       })
   }
 
@@ -385,11 +388,12 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
       .overlaySaveScreenshot()
       .then((result) => {
         setSaveState('saved')
-        setMessage(`Saved ${result.filePath}`)
+        setMessage(`Saved ${result.filePath.split(/[\\/]/).pop() || result.filePath}`)
       })
       .catch((error: unknown) => {
         setSaveState('failed')
-        setMessage(error instanceof Error ? error.message : 'The screenshot could not be saved')
+        console.error('Screenshot failed', error)
+        setMessage('Screenshot could not be saved.')
       })
       .finally(() => {
         if (saveTimer.current) clearTimeout(saveTimer.current)
