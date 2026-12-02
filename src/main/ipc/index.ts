@@ -232,6 +232,7 @@ export function registerIpc(): void {
     defaults: settingsDefaults
   })
   let activeSession: ActiveRecordingSession | undefined
+  const watchedShortcutOwners = new Set<number>()
 
   ipcMain.handle(IPC_CHANNELS.getSources, async (event, input: unknown) => {
     validateSender(event)
@@ -404,7 +405,15 @@ export function registerIpc(): void {
   ipcMain.handle(IPC_CHANNELS.shortcutsSuspend, (event, input: unknown) => {
     validateSender(event)
     const { suspended } = shortcutsSuspendInputSchema.parse(input)
-    suspendShortcuts(suspended)
+    const ownerId = event.sender.id
+    if (suspended && !watchedShortcutOwners.has(ownerId)) {
+      watchedShortcutOwners.add(ownerId)
+      event.sender.once('destroyed', () => {
+        watchedShortcutOwners.delete(ownerId)
+        suspendShortcuts(ownerId, false)
+      })
+    }
+    suspendShortcuts(ownerId, suspended)
     return shortcutsSuspendOutputSchema.parse(true)
   })
 
