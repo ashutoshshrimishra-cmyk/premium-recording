@@ -217,7 +217,10 @@ export const overlayShapeSchema = z.enum([
   'roundRect',
   'ellipse'
 ])
-export const overlayStampSchema = z.enum(['check', 'cross', 'star', 'heart', 'question', 'arrow'])
+export const overlayStampSchema = z.union([
+  z.enum(['check', 'cross', 'star', 'heart', 'question', 'arrow']),
+  z.string().regex(/^(icon|annotation):[A-Za-z0-9_-]+$/)
+])
 /** Freehand pen styles. 'ballpoint' is the original pen. */
 export const overlayPenTypeSchema = z.enum(['ballpoint', 'nib', 'gel', 'marker', 'highlighter'])
 /** Text annotation fonts. 'segoeUI' is the original font. */

@@ -1,4 +1,5 @@
 import { STAMP_SIZE, annotationBounds, type Annotation, type Point } from './annotationModel'
+import { STAMP_ASSETS } from '../assets/stamps'
 import type { OverlayFontFamily } from '../../../shared/ipc-schemas'
 import { TEXT_FONT_FAMILY, fontStack } from './options'
 import { NIB_MIN_RATIO, nibPolygons, penStroke, smoothPoints } from './penStyles'
@@ -64,6 +65,13 @@ export function measureText(
   return width
 }
 
+const stampImages = new Map<string, HTMLImageElement>()
+for (const asset of STAMP_ASSETS) {
+  const image = new Image()
+  image.src = asset.url
+  stampImages.set(asset.id, image)
+}
+
 function drawStamp(context: CanvasRenderingContext2D, annotation: DraftAnnotation): void {
   const center = annotation.points[0]
   if (!center) return
@@ -119,6 +127,12 @@ function drawStamp(context: CanvasRenderingContext2D, annotation: DraftAnnotatio
       drawArrowhead(context, { x: -half, y: 0 }, { x: half * 0.85, y: 0 }, 6)
       context.stroke()
       break
+    default: {
+      const image = stampImages.get(String(annotation.stamp))
+      if (image && image.complete && image.naturalWidth > 0) {
+        context.drawImage(image, -half, -half, STAMP_SIZE, STAMP_SIZE)
+      }
+    }
   }
 }
 
