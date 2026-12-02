@@ -10,6 +10,20 @@ import {
   type StampNavigationKey
 } from './stampVirtual'
 
+let firstThumbnailReadyLogged = false
+let firstThumbnailFailureLogged = false
+
+function logThumbnailOnce(kind: 'ready' | 'failed', line: string): void {
+  if (kind === 'ready') {
+    if (firstThumbnailReadyLogged) return
+    firstThumbnailReadyLogged = true
+  } else {
+    if (firstThumbnailFailureLogged) return
+    firstThumbnailFailureLogged = true
+  }
+  void window.api.diagnosticsLog(line).catch(() => undefined)
+}
+
 const StampThumbnail = memo(function StampThumbnail(props: {
   asset: StampAsset
   color: string
@@ -18,14 +32,33 @@ const StampThumbnail = memo(function StampThumbnail(props: {
   const [src, setSrc] = useState('')
   useEffect(() => {
     let alive = true
+    const startedAt = performance.now()
     const load = loadStampSvg(props.asset.id)
     setSrc('')
+    if (!load) {
+      logThumbnailOnce('failed', `Stamp picker SVG missing: ${props.asset.id}`)
+      return () => {
+        alive = false
+      }
+    }
     void load
-      ?.then((source) => customizeStampSvg(source, props.color, props.width, 28))
+      .then((source) => customizeStampSvg(source, props.color, props.width, 28))
       .then((svg) => {
-        if (alive) setSrc(stampSvgDataUrl(svg))
+        if (!alive) return
+        setSrc(stampSvgDataUrl(svg))
+        logThumbnailOnce(
+          'ready',
+          `Stamp picker SVG ready: ${props.asset.id} in ${Math.max(0, performance.now() - startedAt).toFixed(1)} ms`
+        )
       })
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (!alive) return
+        const detail = error instanceof Error ? error.message : String(error)
+        logThumbnailOnce(
+          'failed',
+          `Stamp picker SVG failed: ${props.asset.id} (${detail.slice(0, 300)})`
+        )
+      })
     return () => {
       alive = false
     }
