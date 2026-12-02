@@ -81,6 +81,7 @@ let toolbarWindow: BrowserWindow | undefined
 let recordingOwner: WebContents | undefined
 let overlayDisplay: Display | undefined
 let screenshotDir: string | undefined
+let screenshotPromise: Promise<string> | undefined
 let interactive = true
 /** True after a command was dropped because the canvas is missing, so that is logged once per session. */
 let droppedCommandLogged = false
@@ -703,11 +704,7 @@ async function writeScreenshot(png: Buffer): Promise<string> {
   throw lastError instanceof Error ? lastError : new Error('Could not write the screenshot')
 }
 
-/**
- * Captures the annotated display at full pixel size. The toolbar is excluded by content
- * protection, the canvas window (with the drawings) is included.
- */
-export async function saveAnnotationScreenshot(): Promise<string> {
+async function captureAnnotationScreenshot(): Promise<string> {
   const display = overlayDisplay
   if (!display) throw new Error('Annotation overlay is not running')
   const waitedMs = await waitForFreshAssetRender()
@@ -727,6 +724,17 @@ export async function saveAnnotationScreenshot(): Promise<string> {
     (sources.length === 1 ? sources[0] : undefined)
   if (!source || source.thumbnail.isEmpty()) throw new Error('The screen could not be captured')
   return writeScreenshot(source.thumbnail.toPNG())
+}
+
+/**
+ * Captures the annotated display at full pixel size. Concurrent toolbar/shortcut clicks share one
+ * capture, so an older render handshake is never abandoned by a newer request.
+ */
+export function saveAnnotationScreenshot(): Promise<string> {
+  screenshotPromise ??= captureAnnotationScreenshot().finally(() => {
+    screenshotPromise = undefined
+  })
+  return screenshotPromise
 }
 
 function keepPanelOnScreen(): void {

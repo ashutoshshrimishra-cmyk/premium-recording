@@ -270,6 +270,22 @@ describe('annotation overlay main process', () => {
     expect(state.captureCalls).toBe(1)
   })
 
+  it('coalesces overlapping screenshot requests into one render handshake and capture', async () => {
+    await open()
+    const win = canvas()
+    win.sent.length = 0
+    const first = saveAnnotationScreenshot()
+    const second = saveAnnotationScreenshot()
+    expect(second).toBe(first)
+    await Promise.resolve()
+    const requests = win.sent.filter(([channel]) => channel === IPC_CHANNELS.overlayRenderRequested)
+    expect(requests).toHaveLength(1)
+    reportOverlayRenderState({ pendingAssets: 0, requestId: requests[0][1] as number })
+    const results = await Promise.allSettled([first, second])
+    expect(results.every((result) => result.status === 'rejected')).toBe(true)
+    expect(state.captureCalls).toBe(1)
+  })
+
   it('keeps the mouse setting when the recorded display changes', async () => {
     await open()
     const win = canvas()
