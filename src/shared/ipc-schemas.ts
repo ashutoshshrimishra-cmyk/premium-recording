@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS } from './shortcuts'
+import { DEFAULT_THEME, THEMES } from './theme'
 import { MAX_PATH_LENGTH, looksAbsolutePath } from './pathRules'
 
 const pathString = z.string().min(1).max(MAX_PATH_LENGTH)
@@ -23,6 +24,8 @@ export const shortcutsSchema = z.object({
   screenshot: shortcutString(DEFAULT_SHORTCUTS.screenshot)
 })
 
+export const themeSchema = z.enum(THEMES)
+
 /** Fields added after 1.2 have defaults, so settings saved by older versions still load. */
 export const settingsSchema = z.object({
   saveDir: pathString,
@@ -34,6 +37,7 @@ export const settingsSchema = z.object({
   openFolderAfterSave: z.boolean().default(false),
   cursorEffect: z.boolean().default(true),
   annotationStartsActive: z.boolean().default(true),
+  theme: themeSchema.default(DEFAULT_THEME),
   shortcuts: shortcutsSchema.prefault({})
 })
 

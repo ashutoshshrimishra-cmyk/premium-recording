@@ -19,6 +19,7 @@ interface RecorderState {
   openFolderAfterSave: boolean
   cursorEffect: boolean
   annotationStartsActive: boolean
+  theme: Settings['theme']
   shortcuts: Settings['shortcuts']
   recent: RecentRecording[]
   recoveryRevision: number
@@ -36,7 +37,11 @@ interface RecorderState {
     patch: Partial<
       Pick<
         Settings,
-        'countdownSeconds' | 'openFolderAfterSave' | 'cursorEffect' | 'annotationStartsActive'
+        | 'countdownSeconds'
+        | 'openFolderAfterSave'
+        | 'cursorEffect'
+        | 'annotationStartsActive'
+        | 'theme'
       >
     >
   ) => void
@@ -64,6 +69,7 @@ function debounceSettings(state: RecorderState): void {
       openFolderAfterSave: state.openFolderAfterSave,
       cursorEffect: state.cursorEffect,
       annotationStartsActive: state.annotationStartsActive,
+      theme: state.theme,
       shortcuts: state.shortcuts
     }
     void window.api.setSettings(settings)
@@ -83,6 +89,7 @@ export const useRecorderStore = create<RecorderState>((set, get) => ({
   openFolderAfterSave: false,
   cursorEffect: true,
   annotationStartsActive: true,
+  theme: 'dark',
   shortcuts: { ...DEFAULT_SHORTCUTS },
   recent: [],
   recoveryRevision: 0,

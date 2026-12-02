@@ -19,10 +19,28 @@ const defaults: Settings = {
   openFolderAfterSave: false,
   cursorEffect: true,
   annotationStartsActive: true,
+  theme: 'dark',
   shortcuts: { ...DEFAULT_SHORTCUTS }
 }
 
 describe('settings migration', () => {
+  it('loads settings saved before themes existed as dark', () => {
+    const result = migrateSettings({ saveDir: 'D:\\Recordings', fps: 60 }, defaults)
+    expect(result.settings.theme).toBe('dark')
+    expect(result.reset).not.toContain('theme')
+  })
+
+  it('keeps a stored light theme', () => {
+    expect(migrateSettings({ theme: 'light' }, defaults).settings.theme).toBe('light')
+  })
+
+  it('resets an unknown theme to the default and keeps other fields', () => {
+    const result = migrateSettings({ theme: 'sepia', fps: 60 }, defaults)
+    expect(result.settings.theme).toBe('dark')
+    expect(result.settings.fps).toBe(60)
+    expect(result.reset).toContain('theme')
+  })
+
   it('upgrades 1.x settings (no version) and keeps every valid field', () => {
     const stored = {
       saveDir: 'D:\\Recordings',

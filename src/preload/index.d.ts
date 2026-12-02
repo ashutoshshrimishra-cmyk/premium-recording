@@ -1,3 +1,4 @@
+import type { Theme } from '../shared/theme'
 import type {
   GetDisplaysOutput,
   GetSourcesInput,
@@ -35,6 +36,8 @@ import type {
 } from '../shared/ipc-schemas'
 
 interface RecorderApi {
+  initialTheme: Theme
+  onThemeChanged(callback: (theme: Theme) => void): () => void
   getSources(input: GetSourcesInput): Promise<GetSourcesOutput>
   getDisplays(): Promise<GetDisplaysOutput>
   pickFolder(): Promise<PickFolderOutput>

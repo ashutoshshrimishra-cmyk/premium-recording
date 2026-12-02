@@ -85,6 +85,8 @@ import {
 } from '../../shared/ipc-schemas'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import { SETTINGS_VERSION, migrateSettings } from '../../shared/settingsMigration'
+import { DEFAULT_THEME } from '../../shared/theme'
+import { applyTheme } from '../theme'
 import { detectAudioTrack } from '../../shared/containerProbe'
 import { addRecent, pruneMissing, sanitizeRecent } from '../../shared/recentRecordings'
 import {
@@ -162,6 +164,7 @@ function getSettingsDefaults(): Settings {
     openFolderAfterSave: false,
     cursorEffect: true,
     annotationStartsActive: true,
+    theme: DEFAULT_THEME,
     shortcuts: { ...DEFAULT_SHORTCUTS }
   }
 }
@@ -307,6 +310,7 @@ export function registerIpc(): void {
   })
 
   // Registers the saved shortcuts at startup. Failures are reported to the settings screen later.
+  applyTheme(readSettings().theme)
   applyShortcuts(readSettings().shortcuts)
 
   ipcMain.handle(IPC_CHANNELS.getSettings, (event, input: unknown) => {
@@ -326,6 +330,7 @@ export function registerIpc(): void {
       audioDeviceId: settings.audioDeviceId ?? 'default',
       shortcuts: current.shortcuts
     })
+    applyTheme(settings.theme)
     return setSettingsOutputSchema.parse({
       ...settings,
       saveDir: current.saveDir,

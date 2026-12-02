@@ -19,11 +19,11 @@ export const NoiseToggle = memo(function NoiseToggle() {
         aria-label="AI noise removal"
         onClick={() => setNoiseSuppression(!noiseSuppression)}
         className={`relative h-6 w-11 rounded-full transition-colors ${
-          noiseSuppression ? 'bg-[var(--accent)]' : 'bg-[var(--border)]'
+          noiseSuppression ? 'bg-[var(--accent)]' : 'bg-[var(--switch-off)]'
         }`}
       >
         <span
-          className={`absolute top-1 size-4 rounded-full bg-white transition-transform ${
+          className={`absolute top-1 size-4 rounded-full bg-[var(--knob)] transition-transform ${
             noiseSuppression ? 'left-6' : 'left-1'
           }`}
         />

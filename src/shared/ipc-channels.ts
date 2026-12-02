@@ -4,6 +4,7 @@ export const IPC_CHANNELS = {
   pickFolder: 'pick-folder',
   getSettings: 'get-settings',
   setSettings: 'set-settings',
+  themeChanged: 'theme-changed',
   recordingSelectSource: 'recording-select-source',
   recordingStart: 'recording-start',
   recordingChunk: 'recording-chunk',

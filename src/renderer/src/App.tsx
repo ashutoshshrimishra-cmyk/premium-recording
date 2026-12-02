@@ -11,14 +11,22 @@ import { RecentRecordings } from './app/RecentRecordings'
 import { RecoveryBanner } from './app/RecoveryBanner'
 import { StartButton } from './app/StartButton'
 import { useRecorderStore } from './app/store'
+import { applyDocumentTheme } from './theme'
 
 const App = memo(function App(): React.JSX.Element {
   const loadSettings = useRecorderStore((state) => state.loadSettings)
   const view = useRecorderStore((state) => state.view)
+  const theme = useRecorderStore((state) => state.theme)
+  const loaded = useRecorderStore((state) => state.loaded)
 
   useEffect(() => {
     void loadSettings()
   }, [loadSettings])
+
+  // A change in Settings shows at once; before the stored theme is read the startup theme stays.
+  useEffect(() => {
+    if (loaded) applyDocumentTheme(theme)
+  }, [loaded, theme])
 
   return (
     <main className="h-full overflow-hidden bg-[var(--background)] text-[var(--text)]">
@@ -33,7 +41,7 @@ const App = memo(function App(): React.JSX.Element {
             <CaptureModePicker />
             <SourceList />
           </section>
-          <section className="flex min-h-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--panel)]">
+          <section className="flex min-h-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--panel)] shadow-[var(--shadow)]">
             {/* Settings scroll inside the column, so the Start/Stop footer always stays visible. */}
             <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-1">
               <ResolutionFpsPicker />

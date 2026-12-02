@@ -15,6 +15,8 @@ import {
 } from './recording'
 import { closeAnnotationOverlay } from './windows/overlay'
 import { mainWindowSize } from './windows/mainWindowSize'
+import { getTheme, registerThemedWindow } from './theme'
+import { themeArgument, themeBackground } from '../shared/theme'
 import { setShortcutTarget, unregisterShortcuts } from './shortcuts/shortcutManager'
 
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
@@ -26,6 +28,7 @@ function createWindow(): void {
     ...mainWindowSize(screen.getPrimaryDisplay().workAreaSize),
     title: 'Premium Recording',
     show: false,
+    backgroundColor: themeBackground(getTheme(), 'main'),
     autoHideMenuBar: true,
     ...(process.platform !== 'darwin' ? { icon } : {}),
     webPreferences: {
@@ -33,9 +36,11 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      backgroundThrottling: false
+      backgroundThrottling: false,
+      additionalArguments: [themeArgument(getTheme())]
     }
   })
+  registerThemedWindow(mainWindow, 'main')
 
   setShortcutTarget(mainWindow.webContents)
   mainWindow.on('ready-to-show', () => mainWindow.show())

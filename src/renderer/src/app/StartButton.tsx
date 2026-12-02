@@ -276,7 +276,7 @@ export const StartButton = memo(function StartButton() {
         {warnings.length > 0 && (
           <ul
             role="alert"
-            className="mb-2 rounded-lg border border-red-500/60 px-3 py-2 text-xs text-red-400"
+            className="mb-2 rounded-lg border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)]"
           >
             {warnings.map((warning) => (
               <li key={warning} className="truncate" title={warning}>
@@ -289,9 +289,9 @@ export const StartButton = memo(function StartButton() {
           <div
             role="alertdialog"
             aria-label="Microphone problem"
-            className="mb-2 rounded-lg border border-red-500/60 px-3 py-2 text-xs"
+            className="mb-2 rounded-lg border border-[var(--danger-border)] px-3 py-2 text-xs"
           >
-            <p className="mb-2 truncate text-red-400">{micPrompt.message}</p>
+            <p className="mb-2 truncate text-[var(--danger)]">{micPrompt.message}</p>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -344,7 +344,7 @@ export const StartButton = memo(function StartButton() {
           disabled={!enabled}
           title={`Start recording (${showShortcut(shortcuts.startStop)})`}
           onClick={() => void begin()}
-          className="flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] text-sm font-semibold text-white hover:bg-[var(--accent-hover)] disabled:bg-[var(--border)] disabled:text-[var(--muted)]"
+          className="flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] text-sm font-semibold text-[var(--on-accent)] hover:bg-[var(--accent-hover)] disabled:bg-[var(--border)] disabled:text-[var(--muted)]"
         >
           <Circle className="size-4" aria-hidden="true" />
           {captureMode === 'window'

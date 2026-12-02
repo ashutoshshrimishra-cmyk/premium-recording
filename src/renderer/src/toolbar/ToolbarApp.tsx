@@ -459,7 +459,12 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
           title={`${item}px`}
           onClick={() => chooseWidth(item)}
         >
-          <span style={{ height: item, background: width === item ? '#fff' : '#9b9da6' }} />
+          <span
+            style={{
+              height: item,
+              background: width === item ? 'var(--tb-text-strong)' : 'var(--tb-drag)'
+            }}
+          />
         </button>
       ))}
     </div>
@@ -863,7 +868,16 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
       format: {
         label: 'Format',
         title: 'Color, stroke width and text size',
-        icon: (x, y) => <circle cx={x} cy={y} r={9} fill={color} stroke="#fff" strokeWidth={2} />,
+        icon: (x, y) => (
+          <circle
+            cx={x}
+            cy={y}
+            r={9}
+            fill={color}
+            style={{ stroke: 'var(--tb-swatch-border)' }}
+            strokeWidth={2}
+          />
+        ),
         pressed: panel === 'format'
       },
       undo: {

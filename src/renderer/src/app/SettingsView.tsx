@@ -16,11 +16,11 @@ import {
   validateAccelerator,
   type ShortcutAction
 } from '../../../shared/shortcuts'
-import type { ShortcutFailure } from '../../../shared/ipc-schemas'
+import { themeSchema, type ShortcutFailure } from '../../../shared/ipc-schemas'
 
 function Section(props: { title: string; children: React.ReactNode }): React.JSX.Element {
   return (
-    <section className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-4">
+    <section className="rounded-xl border border-[var(--border)] bg-[var(--panel)] p-4 shadow-[var(--shadow)]">
       <h2 className="mb-3 text-sm font-semibold">{props.title}</h2>
       <div className="flex flex-col gap-4">{props.children}</div>
     </section>
@@ -42,11 +42,11 @@ function Switch(props: {
         aria-label={props.label}
         onClick={() => props.onChange(!props.checked)}
         className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-          props.checked ? 'bg-[var(--accent)]' : 'bg-[var(--border)]'
+          props.checked ? 'bg-[var(--accent)]' : 'bg-[var(--switch-off)]'
         }`}
       >
         <span
-          className={`absolute top-1 size-4 rounded-full bg-white transition-transform ${
+          className={`absolute top-1 size-4 rounded-full bg-[var(--knob)] transition-transform ${
             props.checked ? 'left-6' : 'left-1'
           }`}
         />
@@ -60,10 +60,25 @@ const Behaviour = memo(function Behaviour() {
   const openFolderAfterSave = useRecorderStore((state) => state.openFolderAfterSave)
   const cursorEffect = useRecorderStore((state) => state.cursorEffect)
   const annotationStartsActive = useRecorderStore((state) => state.annotationStartsActive)
+  const theme = useRecorderStore((state) => state.theme)
   const setBehaviour = useRecorderStore((state) => state.setBehaviour)
 
   return (
     <Section title="Behaviour">
+      <div className="flex items-center justify-between gap-4">
+        <label htmlFor="theme-select" className="text-sm">
+          Theme
+        </label>
+        <select
+          id="theme-select"
+          value={theme}
+          onChange={(event) => setBehaviour({ theme: themeSchema.parse(event.target.value) })}
+          className="h-9 rounded-lg border border-[var(--border)] bg-[var(--panel-hover)] px-3 text-sm outline-none"
+        >
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select>
+      </div>
       <div className="flex items-center justify-between gap-4">
         <label htmlFor="countdown-select" className="text-sm">
           Countdown before recording
@@ -205,7 +220,7 @@ const Shortcuts = memo(function Shortcuts() {
                   capturing === action
                     ? 'border-[var(--accent)]'
                     : errors[action]
-                      ? 'border-red-500/60'
+                      ? 'border-[var(--danger-border)]'
                       : 'border-[var(--border)]'
                 }`}
               >
@@ -224,7 +239,7 @@ const Shortcuts = memo(function Shortcuts() {
             </div>
           </div>
           {errors[action] && (
-            <p role="alert" className="mt-1 text-right text-xs text-red-400">
+            <p role="alert" className="mt-1 text-right text-xs text-[var(--danger)]">
               {errors[action]}
             </p>
           )}

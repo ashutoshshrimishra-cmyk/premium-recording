@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
+import { themeFromArguments, type Theme } from '../shared/theme'
 import type {
   GetDisplaysOutput,
   GetSourcesInput,
@@ -37,6 +38,13 @@ import type {
 } from '../shared/ipc-schemas'
 
 const api = {
+  /** Theme the window was opened with; the main process passes it as a command line switch. */
+  initialTheme: themeFromArguments(process.argv),
+  onThemeChanged: (callback: (theme: Theme) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, theme: Theme): void => callback(theme)
+    ipcRenderer.on(IPC_CHANNELS.themeChanged, listener)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.themeChanged, listener)
+  },
   getSources: (input: GetSourcesInput): Promise<GetSourcesOutput> =>
     ipcRenderer.invoke(IPC_CHANNELS.getSources, input),
   getDisplays: (): Promise<GetDisplaysOutput> =>

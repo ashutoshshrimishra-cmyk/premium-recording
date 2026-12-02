@@ -197,6 +197,14 @@ describe('settings backward compatibility', () => {
     expect(result.shortcuts).toEqual(DEFAULT_SHORTCUTS)
   })
 
+  it('loads settings without a theme as dark and accepts only dark or light', () => {
+    expect(settingsSchema.parse(v12).theme).toBe('dark')
+    expect(settingsSchema.parse({ ...v12, theme: 'light' }).theme).toBe('light')
+    expect(settingsSchema.safeParse({ ...v12, theme: 'blue' }).success).toBe(false)
+    expect(settingsSchema.safeParse({ ...v12, theme: 'Light' }).success).toBe(false)
+    expect(setSettingsInputSchema.safeParse({ ...v12, theme: 'auto' }).success).toBe(false)
+  })
+
   it('keeps partial shortcut overrides and fills the rest', () => {
     const result = settingsSchema.parse({ ...v12, shortcuts: { startStop: 'Alt+F9' } })
     expect(result.shortcuts.startStop).toBe('Alt+F9')

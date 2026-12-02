@@ -4,7 +4,8 @@ import {
   desktopCapturer,
   screen,
   type Display,
-  type WebContents
+  type WebContents,
+  type WebPreferences
 } from 'electron'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { release } from 'node:os'
@@ -21,6 +22,8 @@ import type {
 } from '../../shared/ipc-schemas'
 import { screenshotFileName } from '../screenshotName'
 import { log } from '../logger'
+import { getTheme, registerThemedWindow } from '../theme'
+import { themeArgument, themeBackground } from '../../shared/theme'
 import { startCursorHook, stopCursorHook } from '../cursorHook'
 import {
   displayChangeAction,
@@ -234,13 +237,15 @@ async function loadView(win: BrowserWindow, view: 'overlay' | 'toolbar'): Promis
   )
 }
 
-const sharedWebPreferences = {
+/** The theme goes to the page as an argument, so it paints in the right theme from the start. */
+const sharedWebPreferences = (): WebPreferences => ({
   preload: join(__dirname, '../preload/index.js'),
   contextIsolation: true,
   nodeIntegration: false,
   sandbox: true,
-  backgroundThrottling: false
-}
+  backgroundThrottling: false,
+  additionalArguments: [themeArgument(getTheme())]
+})
 
 async function openCanvasWindow(display: Display): Promise<void> {
   const win = new BrowserWindow({
@@ -258,7 +263,7 @@ async function openCanvasWindow(display: Display): Promise<void> {
     fullscreenable: false,
     hasShadow: false,
     autoHideMenuBar: true,
-    webPreferences: sharedWebPreferences
+    webPreferences: sharedWebPreferences()
   })
   canvasWindow = win
   win.setAlwaysOnTop(true, 'screen-saver')
@@ -370,7 +375,7 @@ async function openToolbarWindow(display: Display): Promise<void> {
     show: false,
     frame: false,
     transparent: false,
-    backgroundColor: '#1b1c20',
+    backgroundColor: themeBackground(getTheme(), 'panel'),
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: false,
@@ -379,9 +384,10 @@ async function openToolbarWindow(display: Display): Promise<void> {
     fullscreenable: false,
     autoHideMenuBar: true,
     title: 'Annotation panel',
-    webPreferences: sharedWebPreferences
+    webPreferences: sharedWebPreferences()
   })
   toolbarWindow = win
+  registerThemedWindow(win, 'panel')
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   // Old Windows builds paint protected windows black, so there the panel stays unprotected and visible.
