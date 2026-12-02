@@ -31,10 +31,14 @@ export const isRoundAnimating = (phase: RoundPhase): boolean =>
 
 /**
  * True when the dot must open again: a status or error message has nowhere to appear while the
- * panel is a dot, so the menu grows back to show it.
+ * panel is a dot, so the menu grows back to show it. A message that was already showing when the
+ * user collapsed the panel (`dismissed`) does not reopen it.
  */
-export const shouldExpandForMessage = (phase: RoundPhase, message: string): boolean =>
-  phase === 'collapsed' && message !== ''
+export const shouldExpandForMessage = (
+  phase: RoundPhase,
+  message: string,
+  dismissed = ''
+): boolean => phase === 'collapsed' && message !== '' && message !== dismissed
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value))
 

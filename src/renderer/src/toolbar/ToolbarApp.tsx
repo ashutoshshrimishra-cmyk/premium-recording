@@ -631,8 +631,14 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
       : penRow
 
   const { phase: roundPhase, toggle: toggleRoundCollapse } = roundCollapse
+  // A message showing when the user collapses the panel must not reopen it.
+  const dismissedMessage = useRef('')
   useEffect(() => {
-    if (round && shouldExpandForMessage(roundPhase, message)) toggleRoundCollapse()
+    if (message === '' || roundPhase === 'collapsing') dismissedMessage.current = message
+  }, [roundPhase, message])
+  useEffect(() => {
+    if (round && shouldExpandForMessage(roundPhase, message, dismissedMessage.current))
+      toggleRoundCollapse()
   }, [round, roundPhase, message, toggleRoundCollapse])
 
   useEffect(() => {

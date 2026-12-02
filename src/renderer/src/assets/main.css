@@ -19,7 +19,6 @@
   --focus: #7c8cff;
   --shadow: none;
   --scroll-thumb: #3a3d46;
-  --scroll-thumb-hover: #4b4f5a;
   --logo-bg: #1b1f2b;
   --logo-fg: #f8fafc;
   --logo-fg-soft: #e2e8f0;
@@ -98,7 +97,6 @@
   --focus: #14161a;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 14px rgb(16 24 40 / 5%);
   --scroll-thumb: #c3c9d4;
-  --scroll-thumb-hover: #a9b0be;
   --logo-bg: #14161a;
   --logo-fg: #ffffff;
   --logo-fg-soft: #e2e8f0;
@@ -168,6 +166,14 @@ optgroup {
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
 }
 
 html.overlay-view,

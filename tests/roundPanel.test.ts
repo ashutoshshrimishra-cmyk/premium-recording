@@ -307,6 +307,13 @@ describe('round panel collapse', () => {
     expect(shouldExpandForMessage('collapsing', 'Saved a.png')).toBe(false)
   })
 
+  it('keeps the dot closed for a message that was showing when the user collapsed', () => {
+    expect(shouldExpandForMessage('collapsed', 'That did not work.', 'That did not work.')).toBe(
+      false
+    )
+    expect(shouldExpandForMessage('collapsed', 'Saved b.png', 'That did not work.')).toBe(true)
+  })
+
   it('moves between expanded and collapsed through the animations', () => {
     expect(nextRoundPhase('expanded', 'toggle')).toBe('collapsing')
     expect(nextRoundPhase('collapsing', 'animationDone')).toBe('collapsed')
