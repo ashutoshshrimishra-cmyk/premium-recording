@@ -95,3 +95,86 @@ export function hasConverged(a: Position, b: Position): boolean {
 export function cursorEffectsActive(settings: CursorEffectSettings): boolean {
   return settings.highlight || settings.ripple || settings.drawPointer
 }
+
+export interface Rgba {
+  r: number
+  g: number
+  b: number
+  a: number
+}
+
+const FALLBACK_COLOR: Rgba = { r: 255, g: 214, b: 10, a: 0.35 }
+
+/** Parses rgb()/rgba() and #rgb/#rrggbb colors. Returns the default halo color for anything else. */
+export function parseColor(value: string): Rgba {
+  const text = value.trim()
+  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(text)
+  if (rgb) {
+    const clamp = (n: number): number => Math.min(255, Math.max(0, n))
+    const a = rgb[4] === undefined ? 1 : Math.min(1, Math.max(0, Number(rgb[4])))
+    return { r: clamp(Number(rgb[1])), g: clamp(Number(rgb[2])), b: clamp(Number(rgb[3])), a }
+  }
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text)
+  if (hex) {
+    const h = hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join('') : hex[1]
+    return {
+      r: parseInt(h.slice(0, 2), 16),
+      g: parseInt(h.slice(2, 4), 16),
+      b: parseInt(h.slice(4, 6), 16),
+      a: 1
+    }
+  }
+  return FALLBACK_COLOR
+}
+
+export interface GradientStop {
+  /** 0 at the center, 1 at the halo radius. */
+  offset: number
+  alpha: number
+}
+
+const HALO_STOP_COUNT = 8
+
+/**
+ * Halo glow stops. Alpha follows a smoothstep falloff from the peak at the center to zero at the edge,
+ * so there is no visible edge or banding.
+ */
+export function haloStops(peakAlpha: number): GradientStop[] {
+  const peak = Math.min(1, Math.max(0, peakAlpha))
+  const stops: GradientStop[] = []
+  for (let i = 0; i <= HALO_STOP_COUNT; i++) {
+    const t = i / HALO_STOP_COUNT
+    const falloff = 1 - t * t * (3 - 2 * t)
+    stops.push({ offset: t, alpha: peak * falloff })
+  }
+  return stops
+}
+
+/** Alpha of the thin crisp ring on the halo, relative to the halo color alpha. */
+export function haloRingAlpha(colorAlpha: number): number {
+  return Math.min(0.9, Math.max(0, colorAlpha) * 1.6)
+}
+
+export interface RippleRing {
+  radius: number
+  alpha: number
+  lineWidth: number
+}
+
+/** Two thin rings that expand with ease-out and fade smoothly. The second ring trails the first. */
+export function rippleRings(progress: number, radius: number): RippleRing[] {
+  const p = Math.min(1, Math.max(0, progress))
+  const rings: RippleRing[] = []
+  for (const delay of [0, 0.18]) {
+    const local = Math.min(1, Math.max(0, (p - delay) / (1 - delay)))
+    if (p < delay) continue
+    const eased = 1 - Math.pow(1 - local, 3)
+    const fade = Math.pow(1 - local, 1.5)
+    rings.push({
+      radius: 6 + eased * radius * 1.5,
+      alpha: (delay === 0 ? 0.75 : 0.4) * fade,
+      lineWidth: 1.5 + (1 - local) * 1
+    })
+  }
+  return rings
+}

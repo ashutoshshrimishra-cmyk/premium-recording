@@ -6,6 +6,10 @@ import {
   cursorEffectsActive,
   defaultCursorEffect,
   hasConverged,
+  haloRingAlpha,
+  haloStops,
+  parseColor,
+  rippleRings,
   smoothPosition,
   stepRipples
 } from '../src/renderer/src/overlay/cursorEffect'
@@ -94,5 +98,43 @@ describe('display change handling', () => {
     expect(displayChangeAction(undefined, 1, 'removed')).toBe('ignore')
     expect(displayChangeAction(1, 1, 'metrics')).toBe('resize')
     expect(displayChangeAction(1, 1, 'removed')).toBe('close-canvas')
+  })
+})
+
+describe('premium cursor halo', () => {
+  it('parses rgba, rgb and hex colors and falls back for junk', () => {
+    expect(parseColor('rgba(255, 214, 10, 0.35)')).toEqual({ r: 255, g: 214, b: 10, a: 0.35 })
+    expect(parseColor('rgb(1,2,3)')).toEqual({ r: 1, g: 2, b: 3, a: 1 })
+    expect(parseColor('#fa0')).toEqual({ r: 255, g: 170, b: 0, a: 1 })
+    expect(parseColor('#0a0b0c')).toEqual({ r: 10, g: 11, b: 12, a: 1 })
+    expect(parseColor('nonsense')).toEqual({ r: 255, g: 214, b: 10, a: 0.35 })
+  })
+
+  it('halo stops fall off smoothly from the peak to zero', () => {
+    const stops = haloStops(0.4)
+    expect(stops[0]).toEqual({ offset: 0, alpha: 0.4 })
+    expect(stops[stops.length - 1].alpha).toBeCloseTo(0)
+    for (let i = 1; i < stops.length; i++) {
+      expect(stops[i].alpha).toBeLessThanOrEqual(stops[i - 1].alpha)
+    }
+    expect(haloStops(5)[0].alpha).toBe(1)
+  })
+
+  it('ring alpha stays bounded', () => {
+    expect(haloRingAlpha(0.35)).toBeCloseTo(0.56)
+    expect(haloRingAlpha(1)).toBe(0.9)
+    expect(haloRingAlpha(-1)).toBe(0)
+  })
+
+  it('ripple rings expand, fade and trail', () => {
+    expect(rippleRings(0, 28)).toHaveLength(1)
+    const mid = rippleRings(0.5, 28)
+    expect(mid).toHaveLength(2)
+    expect(mid[0].radius).toBeGreaterThan(mid[1].radius)
+    const early = rippleRings(0.2, 28)[0]
+    const late = rippleRings(0.8, 28)[0]
+    expect(late.radius).toBeGreaterThan(early.radius)
+    expect(late.alpha).toBeLessThan(early.alpha)
+    expect(rippleRings(1, 28).every((r) => r.alpha === 0)).toBe(true)
   })
 })
