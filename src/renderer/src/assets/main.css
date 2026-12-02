@@ -93,7 +93,7 @@
   --danger: #c42b3c;
   --danger-border: rgb(196 43 60 / 45%);
   --record: #ef4444;
-  --switch-off: #c3c9d4;
+  --switch-off: #8a94a6;
   --knob: #ffffff;
   --focus: #14161a;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 14px rgb(16 24 40 / 5%);
@@ -107,13 +107,13 @@
   --tb-text-strong: #0b0d10;
   --tb-line: #e3e6ec;
   --tb-border: #dde1e8;
-  --tb-drag: #9aa1ae;
+  --tb-drag: #7a8291;
   --tb-btn-text: #2a2e36;
   --tb-hover: #eef1f5;
   --tb-pressed: #e6eaf1;
   --tb-accent: #14161a;
   --tb-disabled: #b4bac6;
-  --tb-danger: #e5334f;
+  --tb-danger: #d92d4a;
   --tb-danger-hover: #cf2a45;
   --tb-on-danger: #ffffff;
   --tb-hint: #667085;
@@ -133,8 +133,8 @@
   --tb-round-icon: #1c1f26;
   --tb-round-danger: #d92d4a;
   --tb-round-disabled: #b9beca;
-  --tb-round-drag: #9aa1ae;
-  --tb-round-muted: #98a0ae;
+  --tb-round-drag: #7a8291;
+  --tb-round-muted: #7a8291;
   --tb-hub: #f3f5f8;
   --tb-hub-stroke: #dde1e8;
   --tb-seg-hover: rgb(20 22 26 / 6%);

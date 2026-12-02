@@ -1,4 +1,4 @@
-import type { BrowserWindow } from 'electron'
+import { nativeTheme, type BrowserWindow } from 'electron'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
 import { DEFAULT_THEME, themeBackground, type Theme, type ThemedWindow } from '../shared/theme'
 
@@ -18,8 +18,14 @@ export function registerThemedWindow(win: BrowserWindow, kind: ThemedWindow): vo
   win.once('closed', () => windows.delete(win))
 }
 
-/** Sets the theme and applies it to every registered window. Returns false when it did not change. */
+/**
+ * Sets the theme and applies it to every registered window. Returns false when it did not change.
+ * The native theme follows the app theme (not Windows), so the title bar, scrollbars, form
+ * controls and menus match. It is set on every call, because the first call at startup applies the
+ * stored theme even when it equals the default.
+ */
 export function applyTheme(theme: Theme): boolean {
+  nativeTheme.themeSource = theme
   if (theme === current) return false
   current = theme
   for (const [win, kind] of windows) {
