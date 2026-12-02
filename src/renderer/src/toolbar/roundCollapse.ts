@@ -29,6 +29,13 @@ export function nextRoundPhase(phase: RoundPhase, event: RoundPhaseEvent): Round
 export const isRoundAnimating = (phase: RoundPhase): boolean =>
   phase === 'collapsing' || phase === 'expanding'
 
+/**
+ * True when the dot must open again: a status or error message has nowhere to appear while the
+ * panel is a dot, so the menu grows back to show it.
+ */
+export const shouldExpandForMessage = (phase: RoundPhase, message: string): boolean =>
+  phase === 'collapsed' && message !== ''
+
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value))
 
 /** Smooth start and end. Input and output are in [0, 1]. */

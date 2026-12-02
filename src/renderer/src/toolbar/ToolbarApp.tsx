@@ -74,6 +74,7 @@ import { DEFAULT_PEN_TYPE } from '../overlay/penStyles'
 import { PenPreview } from './PenPreview'
 import { RoundMenu, type RoundSegmentItem } from './RoundMenu'
 import { useRoundCollapse } from './useRoundCollapse'
+import { shouldExpandForMessage } from './roundCollapse'
 import { ROUND_POPOVER_GAP, ROUND_POPOVER_WIDTH, ROUND_SIZE } from '../../../shared/roundPanel'
 import type { RoundSegment } from './roundGeometry'
 
@@ -623,6 +624,11 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     : vertical
       ? needsOptions
       : penRow
+
+  const { phase: roundPhase, toggle: toggleRoundCollapse } = roundCollapse
+  useEffect(() => {
+    if (round && shouldExpandForMessage(roundPhase, message)) toggleRoundCollapse()
+  }, [round, roundPhase, message, toggleRoundCollapse])
 
   useEffect(() => {
     if (wantExpanded === expanded) return

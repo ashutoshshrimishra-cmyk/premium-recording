@@ -22,7 +22,8 @@ import {
   collapseProgress,
   easeInOutCubic,
   isRoundAnimating,
-  nextRoundPhase
+  nextRoundPhase,
+  shouldExpandForMessage
 } from '../src/renderer/src/toolbar/roundCollapse'
 import {
   DEFAULT_PANEL_DOCK,
@@ -299,6 +300,13 @@ describe('round panel hub and active arc', () => {
 })
 
 describe('round panel collapse', () => {
+  it('opens the dot again only for a message', () => {
+    expect(shouldExpandForMessage('collapsed', 'That did not work.')).toBe(true)
+    expect(shouldExpandForMessage('collapsed', '')).toBe(false)
+    expect(shouldExpandForMessage('expanded', 'Saved a.png')).toBe(false)
+    expect(shouldExpandForMessage('collapsing', 'Saved a.png')).toBe(false)
+  })
+
   it('moves between expanded and collapsed through the animations', () => {
     expect(nextRoundPhase('expanded', 'toggle')).toBe('collapsing')
     expect(nextRoundPhase('collapsing', 'animationDone')).toBe('collapsed')
