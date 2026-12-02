@@ -405,6 +405,19 @@ html.toolbar-view #root {
   padding: 0 8px;
 }
 
+/* Icon only (stamps). The name is the tooltip. */
+.tb-chip--icon {
+  width: 30px;
+  min-width: 30px;
+  justify-content: center;
+  padding: 0;
+}
+
+/* Docked at a side and in the round popover the stamps wrap into two rows of five. */
+.tb-options--side .tb-group--stamps {
+  max-width: 174px;
+}
+
 .tb-chip:hover {
   background: var(--tb-chip-hover);
 }

@@ -4,9 +4,11 @@ import {
   Brush,
   Check,
   Circle,
+  CircleAlert,
   CircleDot,
   CircleQuestionMark,
   Eraser,
+  Flag,
   Flashlight,
   GripVertical,
   Heart,
@@ -28,6 +30,7 @@ import {
   RectangleHorizontal,
   Save,
   Slash,
+  Smile,
   Square,
   SquareDashedMousePointer,
   Stamp,
@@ -36,6 +39,7 @@ import {
   Type,
   Undo2,
   X,
+  Zap,
   type LucideIcon
 } from 'lucide-react'
 import type {
@@ -66,6 +70,7 @@ import {
   DEFAULT_WIDTH,
   FONT_SIZES,
   PEN_TYPES,
+  STAMPS,
   TEXT_FONTS,
   WIDTHS,
   fontStack
@@ -125,14 +130,18 @@ const PEN_TYPE_ICONS: Record<OverlayPenType, LucideIcon> = {
   highlighter: Highlighter
 }
 
-const STAMPS: ReadonlyArray<{ stamp: OverlayStamp; label: string; Icon: LucideIcon }> = [
-  { stamp: 'check', label: 'Check', Icon: Check },
-  { stamp: 'cross', label: 'Cross', Icon: X },
-  { stamp: 'star', label: 'Star', Icon: Star },
-  { stamp: 'heart', label: 'Heart', Icon: Heart },
-  { stamp: 'question', label: 'Question', Icon: CircleQuestionMark },
-  { stamp: 'arrow', label: 'Arrow', Icon: ArrowRight }
-]
+const STAMP_ICONS: Record<OverlayStamp, LucideIcon> = {
+  check: Check,
+  cross: X,
+  star: Star,
+  heart: Heart,
+  question: CircleQuestionMark,
+  arrow: ArrowRight,
+  exclamation: CircleAlert,
+  lightning: Zap,
+  flag: Flag,
+  smiley: Smile
+}
 
 const DOCKS: ReadonlyArray<{ dock: PanelDock; label: string; Icon: LucideIcon }> = [
   { dock: 'left', label: 'Dock left', Icon: PanelLeft },
@@ -700,16 +709,23 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     )
   } else if (tool === 'stamp') {
     options = (
-      <div className="tb-group" role="group" aria-label="Stamp">
-        {STAMPS.map(({ stamp: item, label, Icon }) => (
-          <ChipButton
-            key={item}
-            label={label}
-            icon={<Icon size={15} />}
-            pressed={stamp === item}
-            onClick={() => chooseStamp(item)}
-          />
-        ))}
+      <div className="tb-group tb-group--stamps" role="group" aria-label="Stamp">
+        {STAMPS.map(({ stamp: item, label }) => {
+          const Icon = STAMP_ICONS[item]
+          return (
+            <button
+              key={item}
+              type="button"
+              className="tb-chip tb-chip--icon"
+              aria-pressed={stamp === item}
+              aria-label={label}
+              title={label}
+              onClick={() => chooseStamp(item)}
+            >
+              <Icon size={17} />
+            </button>
+          )
+        })}
       </div>
     )
   } else {
