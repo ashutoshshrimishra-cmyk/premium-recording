@@ -21,7 +21,12 @@ import {
   RECORDING_EMPTY,
   toStopFailure
 } from '../src/main/recordingErrors'
-import { isStartupCancelled, once, ownerLossTeardown } from '../src/main/ipc/sessionState'
+import {
+  isOwnerPageReplaced,
+  isStartupCancelled,
+  once,
+  ownerLossTeardown
+} from '../src/main/ipc/sessionState'
 import { ipcErrorMessage } from '../src/renderer/src/recorder/ipcError'
 import { captureEndedMessage } from '../src/renderer/src/recorder/trackEvents'
 
@@ -39,6 +44,12 @@ describe('session teardown decisions', () => {
     expect(ownerLossTeardown('starting')).toBe('discard')
     expect(ownerLossTeardown('recording')).toBe('keep')
     expect(ownerLossTeardown('stopping')).toBe('none')
+  })
+
+  it('ends the session when the recording page is reloaded, not for in-page changes', () => {
+    expect(isOwnerPageReplaced({ isMainFrame: true, isSameDocument: false })).toBe(true)
+    expect(isOwnerPageReplaced({ isMainFrame: true, isSameDocument: true })).toBe(false)
+    expect(isOwnerPageReplaced({ isMainFrame: false, isSameDocument: false })).toBe(false)
   })
 
   it('treats a torn down, replaced or missing session as a cancelled startup', () => {

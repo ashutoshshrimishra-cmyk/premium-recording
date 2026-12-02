@@ -217,10 +217,25 @@ export const overlayShapeSchema = z.enum([
   'roundRect',
   'ellipse'
 ])
-export const overlayStampSchema = z.union([
-  z.enum(['check', 'cross', 'star', 'heart', 'question', 'arrow']),
-  z.string().regex(/^(icon|annotation):[A-Za-z0-9_-]+$/)
+/** Stamps drawn in code. */
+export const overlayBuiltInStampSchema = z.enum([
+  'check',
+  'cross',
+  'star',
+  'heart',
+  'question',
+  'arrow',
+  'exclamation',
+  'lightning',
+  'flag',
+  'smiley'
 ])
+/** Stamps from the bundled icon packs, for example "icon:001_document" or "annotation:A001_arrow-right". */
+export const overlayAssetStampSchema = z
+  .string()
+  .max(80)
+  .regex(/^(icon|annotation):[A-Za-z0-9_-]+$/)
+export const overlayStampSchema = z.union([overlayBuiltInStampSchema, overlayAssetStampSchema])
 /** Freehand pen styles. 'ballpoint' is the original pen. */
 export const overlayPenTypeSchema = z.enum(['ballpoint', 'nib', 'gel', 'marker', 'highlighter'])
 /** Text annotation fonts. 'segoeUI' is the original font. */
@@ -359,6 +374,7 @@ export type OverlayRequestStopOutput = z.infer<typeof overlayRequestStopOutputSc
 export type OverlayTool = z.infer<typeof overlayToolSchema>
 export type OverlayShape = z.infer<typeof overlayShapeSchema>
 export type OverlayStamp = z.infer<typeof overlayStampSchema>
+export type OverlayBuiltInStamp = z.infer<typeof overlayBuiltInStampSchema>
 export type OverlayPenType = z.infer<typeof overlayPenTypeSchema>
 export type OverlayFontFamily = z.infer<typeof overlayFontFamilySchema>
 export type OverlayCursor = z.infer<typeof overlayCursorSchema>

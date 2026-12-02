@@ -18,10 +18,13 @@ import { mainWindowSize } from './windows/mainWindowSize'
 import { getTheme, registerThemedWindow } from './theme'
 import { themeArgument, themeBackground } from '../shared/theme'
 import { setShortcutTarget, unregisterShortcuts } from './shortcuts/shortcutManager'
+import { describeSecondLaunch, launchInfo } from './singleInstance'
 
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+
+let appWindow: BrowserWindow | undefined
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -40,6 +43,7 @@ function createWindow(): void {
       additionalArguments: [themeArgument(getTheme())]
     }
   })
+  appWindow = mainWindow
   registerThemedWindow(mainWindow, 'main')
 
   setShortcutTarget(mainWindow.webContents)
@@ -65,17 +69,27 @@ function createWindow(): void {
   }
 }
 
-const hasSingleInstanceLock = app.requestSingleInstanceLock()
+const hasSingleInstanceLock = app.requestSingleInstanceLock(
+  launchInfo(app.getVersion(), process.pid)
+)
 if (!hasSingleInstanceLock) {
-  // Another instance owns the save folder and any active .part file.
+  // Another instance owns the save folder and any active .part file, so this launch must not run
+  // beside it. It hands over to that copy, which comes to the front. Logged so a new version that
+  // seems to do nothing can be traced to the copy that still runs.
+  log(
+    'warn',
+    `v${app.getVersion()} (pid ${process.pid}) did not start: another copy of the app is running`
+  )
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    const [window] = BrowserWindow.getAllWindows()
-    if (!window) return
-    if (window.isMinimized()) window.restore()
-    window.show()
-    window.focus()
+  app.on('second-instance', (_event, _argv, _workingDirectory, additionalData) => {
+    const { level, message } = describeSecondLaunch(additionalData, app.getVersion())
+    log(level, message)
+    // The main window only. The annotation canvas and panel must never be shown or focused here.
+    if (!appWindow || appWindow.isDestroyed()) return
+    if (appWindow.isMinimized()) appWindow.restore()
+    appWindow.show()
+    appWindow.focus()
   })
 }
 

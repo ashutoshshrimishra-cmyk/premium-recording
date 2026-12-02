@@ -1,13 +1,14 @@
-import { STAMP_ASSETS } from '../assets/stamps'
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
   Brush,
   Check,
   Circle,
+  CircleAlert,
   CircleDot,
   CircleQuestionMark,
   Eraser,
+  Flag,
   Flashlight,
   GripVertical,
   Heart,
@@ -29,6 +30,7 @@ import {
   RectangleHorizontal,
   Save,
   Slash,
+  Smile,
   Square,
   SquareDashedMousePointer,
   Stamp,
@@ -37,6 +39,7 @@ import {
   Type,
   Undo2,
   X,
+  Zap,
   type LucideIcon
 } from 'lucide-react'
 import type {
@@ -45,6 +48,7 @@ import type {
   OverlayCommand,
   OverlayFontFamily,
   OverlayHistoryState,
+  OverlayBuiltInStamp,
   OverlayPenType,
   OverlayShape,
   OverlayStamp,
@@ -67,12 +71,15 @@ import {
   DEFAULT_WIDTH,
   FONT_SIZES,
   PEN_TYPES,
+  STAMPS,
   TEXT_FONTS,
   WIDTHS,
   fontStack
 } from '../overlay/options'
 import { DEFAULT_PEN_TYPE } from '../overlay/penStyles'
 import { PenPreview } from './PenPreview'
+import { STAMP_ASSETS, type StampAsset } from '../assets/stamps'
+import { filterStampAssets, stampGroupOf, type StampGroup } from './stampSearch'
 import { RoundMenu, type RoundSegmentItem } from './RoundMenu'
 import { useRoundCollapse } from './useRoundCollapse'
 import { shouldExpandForMessage } from './roundCollapse'
@@ -126,111 +133,18 @@ const PEN_TYPE_ICONS: Record<OverlayPenType, LucideIcon> = {
   highlighter: Highlighter
 }
 
-function StampPicker({
-  stamp,
-  onChoose
-}: {
-  stamp: OverlayStamp
-  onChoose: (next: OverlayStamp) => void
-}) {
-  const [group, setGroup] = useState<'basic' | 'icon' | 'annotation'>('basic')
-  const [query, setQuery] = useState('')
-  const q = query.trim().toLowerCase()
-  const items = STAMP_ASSETS.filter(
-    (a) => a.group === group && (q === '' || a.name.toLowerCase().includes(q))
-  )
-  const tabs = [
-    ['basic', 'Basic'],
-    ['icon', 'Icons (500)'],
-    ['annotation', 'Annotation (100)']
-  ] as const
-  return (
-    <div>
-      <div className="tb-group" role="group" aria-label="Stamp type">
-        {tabs.map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={group === key}
-            onClick={() => setGroup(key)}
-            style={{
-              padding: '4px 10px',
-              borderRadius: 8,
-              border: '1px solid #F6B21B',
-              background: group === key ? '#F6B21B' : 'transparent',
-              color: group === key ? '#000' : 'inherit',
-              cursor: 'pointer'
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      {group === 'basic' ? (
-        <div className="tb-group" role="group" aria-label="Stamp">
-          {STAMPS.map(({ stamp: item, label, Icon }) => (
-            <ChipButton
-              key={item}
-              label={label}
-              icon={<Icon size={15} />}
-              pressed={stamp === item}
-              onClick={() => onChoose(item)}
-            />
-          ))}
-        </div>
-      ) : (
-        <>
-          <input
-            type="search"
-            value={query}
-            placeholder="Search icons..."
-            onChange={(e) => setQuery(e.target.value)}
-            style={{ width: '100%', margin: '6px 0', padding: '4px 8px', borderRadius: 6, boxSizing: 'border-box' }}
-          />
-          <div
-            role="group"
-            aria-label="Stamp icons"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(8, 1fr)',
-              gap: 4,
-              maxHeight: 200,
-              overflowY: 'auto'
-            }}
-          >
-            {items.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                title={a.name}
-                aria-pressed={stamp === a.id}
-                onClick={() => onChoose(a.id)}
-                style={{
-                  padding: 2,
-                  borderRadius: 8,
-                  border: stamp === a.id ? '2px solid #F6B21B' : '1px solid transparent',
-                  background: 'transparent',
-                  cursor: 'pointer'
-                }}
-              >
-                <img src={a.url} alt={a.name} width={32} height={32} draggable={false} />
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  )
+const STAMP_ICONS: Record<OverlayBuiltInStamp, LucideIcon> = {
+  check: Check,
+  cross: X,
+  star: Star,
+  heart: Heart,
+  question: CircleQuestionMark,
+  arrow: ArrowRight,
+  exclamation: CircleAlert,
+  lightning: Zap,
+  flag: Flag,
+  smiley: Smile
 }
-
-const STAMPS: ReadonlyArray<{ stamp: OverlayStamp; label: string; Icon: LucideIcon }> = [
-  { stamp: 'check', label: 'Check', Icon: Check },
-  { stamp: 'cross', label: 'Cross', Icon: X },
-  { stamp: 'star', label: 'Star', Icon: Star },
-  { stamp: 'heart', label: 'Heart', Icon: Heart },
-  { stamp: 'question', label: 'Question', Icon: CircleQuestionMark },
-  { stamp: 'arrow', label: 'Arrow', Icon: ArrowRight }
-]
 
 const DOCKS: ReadonlyArray<{ dock: PanelDock; label: string; Icon: LucideIcon }> = [
   { dock: 'left', label: 'Dock left', Icon: PanelLeft },
@@ -281,6 +195,125 @@ function ToolButton(props: {
       </span>
       <span className="tb-button__label">{props.label}</span>
     </button>
+  )
+}
+
+const STAMP_GROUPS: ReadonlyArray<{ key: StampGroup; label: string }> = [
+  { key: 'basic', label: 'Basic' },
+  { key: 'icon', label: 'Icons' },
+  { key: 'annotation', label: 'Annotation' }
+]
+
+const StampButton = memo(function StampButton(props: {
+  asset: StampAsset
+  pressed: boolean
+  onChoose: (id: string) => void
+}): React.JSX.Element {
+  const { asset, onChoose } = props
+  return (
+    <button
+      type="button"
+      className="tb-stamp"
+      aria-pressed={props.pressed}
+      aria-label={asset.name}
+      title={asset.name}
+      onClick={() => onChoose(asset.id)}
+    >
+      <img
+        src={asset.url}
+        alt=""
+        width={28}
+        height={28}
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+      />
+    </button>
+  )
+})
+
+/** Stamp tool options: the stamps drawn in code, plus the two searchable icon packs. */
+function StampPicker(props: {
+  stamp: OverlayStamp
+  onChoose: (next: OverlayStamp) => void
+}): React.JSX.Element {
+  const [group, setGroup] = useState<StampGroup>(() => stampGroupOf(props.stamp))
+  const [query, setQuery] = useState('')
+  // A stable handler keeps the 500 memoized icon buttons from re-rendering on every panel update.
+  const chooseRef = useRef(props.onChoose)
+  useEffect(() => {
+    chooseRef.current = props.onChoose
+  })
+  const choose = useCallback((id: string): void => chooseRef.current(id), [])
+  const items = useMemo(
+    () => (group === 'basic' ? [] : filterStampAssets(STAMP_ASSETS, group, query)),
+    [group, query]
+  )
+
+  return (
+    <div className="tb-stamps">
+      <div className="tb-stamps__bar" role="group" aria-label="Stamp type">
+        {STAMP_GROUPS.map(({ key, label }) => (
+          <button
+            key={key}
+            type="button"
+            className="tb-chip"
+            aria-pressed={group === key}
+            onClick={() => setGroup(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {group === 'basic' ? (
+        <div className="tb-group tb-group--stamps tb-stamps__basic" role="group" aria-label="Stamp">
+          {STAMPS.map(({ stamp: item, label }) => {
+            const Icon = STAMP_ICONS[item]
+            return (
+              <button
+                key={item}
+                type="button"
+                className="tb-chip tb-chip--icon"
+                aria-pressed={props.stamp === item}
+                aria-label={label}
+                title={label}
+                onClick={() => props.onChoose(item)}
+              >
+                <Icon size={17} />
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <>
+          <input
+            type="search"
+            className="tb-stamps__search"
+            aria-label="Search stamps"
+            placeholder="Search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && query !== '') {
+                event.preventDefault()
+                setQuery('')
+              }
+            }}
+          />
+          <div className="tb-stamps__grid" role="group" aria-label="Stamp icons">
+            {items.map((asset) => (
+              <StampButton
+                key={asset.id}
+                asset={asset}
+                pressed={props.stamp === asset.id}
+                onChoose={choose}
+              />
+            ))}
+            {items.length === 0 && <p className="tb-hint">No match</p>}
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -797,9 +830,7 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
       </>
     )
   } else if (tool === 'stamp') {
-    options = (
-      <StampPicker stamp={stamp} onChoose={chooseStamp} />
-    )
+    options = <StampPicker stamp={stamp} onChoose={chooseStamp} />
   } else {
     const hints: Record<OverlayTool, string> = {
       mouse: `Mouse mode: use your desktop. Press ${showShortcut(shortcuts.toggleAnnotation)} or pick a tool to draw again.`,
@@ -1010,7 +1041,9 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     return (
       <div
         className={`tb-root tb-root--round${roundSide === 'left' ? ' tb-root--round-left' : ''}${
-          roundCollapse.phase === 'collapsed' ? ' tb-root--dot' : ''
+          roundCollapse.phase === 'collapsed' || roundCollapse.phase === 'expanding'
+            ? ' tb-root--dot'
+            : ''
         }`}
         style={{ gap: ROUND_POPOVER_GAP }}
       >

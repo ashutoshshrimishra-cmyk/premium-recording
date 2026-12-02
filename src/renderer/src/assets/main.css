@@ -93,7 +93,7 @@
   --danger: #c42b3c;
   --danger-border: rgb(196 43 60 / 45%);
   --record: #ef4444;
-  --switch-off: #c3c9d4;
+  --switch-off: #8a94a6;
   --knob: #ffffff;
   --focus: #14161a;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 14px rgb(16 24 40 / 5%);
@@ -107,13 +107,13 @@
   --tb-text-strong: #0b0d10;
   --tb-line: #e3e6ec;
   --tb-border: #dde1e8;
-  --tb-drag: #9aa1ae;
+  --tb-drag: #7a8291;
   --tb-btn-text: #2a2e36;
   --tb-hover: #eef1f5;
   --tb-pressed: #e6eaf1;
   --tb-accent: #14161a;
   --tb-disabled: #b4bac6;
-  --tb-danger: #e5334f;
+  --tb-danger: #d92d4a;
   --tb-danger-hover: #cf2a45;
   --tb-on-danger: #ffffff;
   --tb-hint: #667085;
@@ -133,8 +133,8 @@
   --tb-round-icon: #1c1f26;
   --tb-round-danger: #d92d4a;
   --tb-round-disabled: #b9beca;
-  --tb-round-drag: #9aa1ae;
-  --tb-round-muted: #98a0ae;
+  --tb-round-drag: #7a8291;
+  --tb-round-muted: #7a8291;
   --tb-hub: #f3f5f8;
   --tb-hub-stroke: #dde1e8;
   --tb-seg-hover: rgb(20 22 26 / 6%);
@@ -192,6 +192,11 @@ html.overlay-view #root {
   color: var(--text);
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* Faint fill while drawing is on, so Windows delivers clicks on empty areas (see hitSurface.ts). */
+.overlay-shell--hit {
+  background: rgb(0 0 0 / 1%);
 }
 
 .overlay-cursor-layer {
@@ -398,6 +403,129 @@ html.toolbar-view #root {
   min-width: 34px;
   justify-content: center;
   padding: 0 8px;
+}
+
+/* Icon only (stamps). The name is the tooltip. */
+.tb-chip--icon {
+  width: 30px;
+  min-width: 30px;
+  justify-content: center;
+  padding: 0;
+}
+
+/* Docked at a side and in the round popover the stamps wrap into two rows of five. */
+.tb-options--side .tb-group--stamps {
+  max-width: 174px;
+}
+
+/* Stamp picker: tabs, then either the stamps drawn in code or a searchable grid of icons. */
+.tb-stamps {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tb-stamps__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tb-stamps__search {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--tb-border);
+  border-radius: 8px;
+  background: var(--tb-chip-bg);
+  color: var(--tb-text-strong);
+  font-size: 12.5px;
+}
+
+.tb-stamps__search:focus-visible {
+  outline: 2px solid var(--tb-focus);
+  outline-offset: 1px;
+}
+
+/* As many columns as fit the panel, so the grid is never wider than its container. */
+.tb-stamps__grid {
+  display: grid;
+  min-height: 0;
+  max-height: 220px;
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  gap: 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.tb-stamp {
+  display: flex;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.tb-stamp:hover {
+  background: var(--tb-chip-hover);
+}
+
+.tb-stamp[aria-pressed='true'] {
+  border-color: var(--tb-accent);
+  background: var(--tb-pressed);
+}
+
+.tb-stamp img {
+  pointer-events: none;
+}
+
+/* The round popover is 288px tall and holds the layout buttons too, so its grid is shorter. */
+.tb-round-pop .tb-stamps__grid {
+  max-height: 120px;
+}
+
+/* Top and bottom docks give the options a single 56px row: tabs, search and a scrolling strip. */
+.tb-options:not(.tb-options--side) .tb-stamps {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.tb-options:not(.tb-options--side) .tb-stamps__bar {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.tb-options:not(.tb-options--side) .tb-stamps__search {
+  width: 140px;
+  flex: none;
+}
+
+.tb-options:not(.tb-options--side) .tb-stamps__basic {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.tb-options:not(.tb-options--side) .tb-stamps__grid {
+  display: flex;
+  min-width: 0;
+  max-height: none;
+  flex: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.tb-options:not(.tb-options--side) .tb-stamp {
+  width: 36px;
+  flex: none;
 }
 
 .tb-chip:hover {
@@ -697,7 +825,11 @@ html.toolbar-view #root {
   flex-direction: row-reverse;
 }
 
-/* The collapsed window is the dot; the 288px menu is centered in it and clipped by the window. */
+/*
+ * The collapsed window is the dot; the 288px menu is centered in it and clipped by the window.
+ * Also while expanding: the window is still the dot until the main process has grown it, and the
+ * dot must stay visible until then. Once the window is 288px, centering the menu changes nothing.
+ */
 .tb-root--dot {
   align-items: center;
   justify-content: center;

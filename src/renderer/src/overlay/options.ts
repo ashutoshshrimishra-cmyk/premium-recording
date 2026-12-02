@@ -1,4 +1,5 @@
 import type {
+  OverlayBuiltInStamp,
   OverlayFontFamily,
   OverlayPenType,
   OverlayShape,
@@ -12,6 +13,20 @@ export const FONT_SIZES: ReadonlyArray<{ size: number; label: string }> = [
   { size: 28, label: 'M' },
   { size: 40, label: 'L' },
   { size: 64, label: 'XL' }
+]
+
+/** Stamps offered by the Stamp tool, in picker order. The panel shows icons only; the label is the tooltip. */
+export const STAMPS: ReadonlyArray<{ stamp: OverlayBuiltInStamp; label: string }> = [
+  { stamp: 'check', label: 'Check' },
+  { stamp: 'cross', label: 'Cross' },
+  { stamp: 'star', label: 'Star' },
+  { stamp: 'heart', label: 'Heart' },
+  { stamp: 'question', label: 'Question' },
+  { stamp: 'arrow', label: 'Arrow' },
+  { stamp: 'exclamation', label: 'Exclamation' },
+  { stamp: 'lightning', label: 'Lightning' },
+  { stamp: 'flag', label: 'Flag' },
+  { stamp: 'smiley', label: 'Smiley' }
 ]
 
 export const DEFAULT_SHAPE: OverlayShape = 'pen'

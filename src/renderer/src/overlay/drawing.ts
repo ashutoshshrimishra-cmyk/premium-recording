@@ -1,8 +1,8 @@
 import { STAMP_SIZE, annotationBounds, type Annotation, type Point } from './annotationModel'
-import { STAMP_ASSETS } from '../assets/stamps'
 import type { OverlayFontFamily } from '../../../shared/ipc-schemas'
 import { TEXT_FONT_FAMILY, fontStack } from './options'
 import { NIB_MIN_RATIO, nibPolygons, penStroke, smoothPoints } from './penStyles'
+import { stampImageEntry } from './stampImages'
 
 export type DraftAnnotation = Omit<Annotation, 'id'>
 
@@ -65,11 +65,21 @@ export function measureText(
   return width
 }
 
-const stampImages = new Map<string, HTMLImageElement>()
-for (const asset of STAMP_ASSETS) {
-  const image = new Image()
-  image.src = asset.url
-  stampImages.set(asset.id, image)
+/**
+ * An icon-pack stamp. While its image is still loading nothing is drawn: the canvas redraws when
+ * the load finishes (see onStampImageChange). An id outside the catalog, or an image that failed to
+ * load, gets a dashed outline so the stamp stays visible and can still be selected or erased.
+ */
+function drawAssetStamp(context: CanvasRenderingContext2D, id: string, half: number): void {
+  const entry = stampImageEntry(id)
+  if (entry?.state === 'ready' && entry.image.naturalWidth > 0) {
+    context.drawImage(entry.image, -half, -half, STAMP_SIZE, STAMP_SIZE)
+    return
+  }
+  if (entry?.state === 'loading') return
+  context.setLineDash([6, 4])
+  context.lineWidth = 2
+  context.strokeRect(-half, -half, STAMP_SIZE, STAMP_SIZE)
 }
 
 function drawStamp(context: CanvasRenderingContext2D, annotation: DraftAnnotation): void {
@@ -127,12 +137,76 @@ function drawStamp(context: CanvasRenderingContext2D, annotation: DraftAnnotatio
       drawArrowhead(context, { x: -half, y: 0 }, { x: half * 0.85, y: 0 }, 6)
       context.stroke()
       break
-    default: {
-      const image = stampImages.get(String(annotation.stamp))
-      if (image && image.complete && image.naturalWidth > 0) {
-        context.drawImage(image, -half, -half, STAMP_SIZE, STAMP_SIZE)
-      }
+    case 'exclamation': {
+      // A rounded bar over a dot. Drawn as paths, so it does not depend on any font.
+      context.lineWidth = half * 0.46
+      context.moveTo(0, -half * 0.72)
+      context.lineTo(0, half * 0.1)
+      context.stroke()
+      context.beginPath()
+      context.arc(0, half * 0.72, half * 0.25, 0, Math.PI * 2)
+      context.fill()
+      break
     }
+    case 'lightning': {
+      const k = half * 0.92
+      context.lineWidth = 3
+      context.moveTo(0.3 * k, -k)
+      context.lineTo(-0.55 * k, 0.1 * k)
+      context.lineTo(-0.05 * k, 0.1 * k)
+      context.lineTo(-0.3 * k, k)
+      context.lineTo(0.55 * k, -0.15 * k)
+      context.lineTo(0.05 * k, -0.15 * k)
+      context.closePath()
+      context.fill()
+      context.stroke()
+      break
+    }
+    case 'flag': {
+      // A pole and a waving cloth.
+      context.lineWidth = half * 0.16
+      context.moveTo(-half * 0.55, -half * 0.88)
+      context.lineTo(-half * 0.55, half * 0.88)
+      context.stroke()
+      context.beginPath()
+      context.moveTo(-half * 0.55, -half * 0.85)
+      context.bezierCurveTo(
+        -half * 0.15,
+        -half * 0.98,
+        half * 0.25,
+        -half * 0.62,
+        half * 0.85,
+        -half * 0.8
+      )
+      context.lineTo(half * 0.85, half * 0.1)
+      context.bezierCurveTo(
+        half * 0.25,
+        half * 0.25,
+        -half * 0.15,
+        -half * 0.1,
+        -half * 0.55,
+        half * 0.05
+      )
+      context.closePath()
+      context.fill()
+      break
+    }
+    case 'smiley': {
+      context.lineWidth = Math.min(context.lineWidth, half * 0.3)
+      context.arc(0, 0, half * 0.78, 0, Math.PI * 2)
+      context.stroke()
+      context.beginPath()
+      context.arc(-half * 0.3, -half * 0.22, half * 0.1, 0, Math.PI * 2)
+      context.moveTo(half * 0.3 + half * 0.1, -half * 0.22)
+      context.arc(half * 0.3, -half * 0.22, half * 0.1, 0, Math.PI * 2)
+      context.fill()
+      context.beginPath()
+      context.arc(0, half * 0.05, half * 0.42, Math.PI * 0.15, Math.PI * 0.85)
+      context.stroke()
+      break
+    }
+    default:
+      drawAssetStamp(context, String(annotation.stamp), half)
   }
 }
 

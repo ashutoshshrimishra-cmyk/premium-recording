@@ -2,6 +2,7 @@ import { access, copyFile, link, mkdir, open, stat, statfs, unlink } from 'node:
 import { constants, type WriteStream } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
 import { RECORDING_CANCELLED, RECORDING_EMPTY, describeWriteError } from './recordingErrors'
+import { DISK_CRITICAL_BYTES } from './diskMonitor'
 
 /** Upper bound for unique name attempts (`name_2` ... `name_100`). */
 export const MAX_NAME_ATTEMPTS = 100
@@ -41,16 +42,24 @@ export function generateRecordingFilename(now = new Date(), mimeType = 'video/mp
   return `Recording_${date}_${time}.${extension}`
 }
 
+/**
+ * Free space needed to start. It equals the level at which the disk monitor stops a running
+ * recording, so a recording is never started just to be stopped at the first check.
+ */
+export const MIN_FREE_BYTES_TO_START = DISK_CRITICAL_BYTES
+
 export async function checkRecordingDestination(
   saveDir: string,
-  minimumBytes = 100 * 1024 * 1024
+  minimumBytes = MIN_FREE_BYTES_TO_START
 ): Promise<string> {
   const directory = resolve(saveDir)
   await mkdir(directory, { recursive: true })
   await access(directory, constants.W_OK)
   const stats = await statfs(directory)
   if (!hasEnoughDiskSpace(stats.bavail * stats.bsize, minimumBytes)) {
-    throw new Error('Disk full: less than 100 MB is available')
+    throw new Error(
+      `Disk full: less than ${Math.round(minimumBytes / (1024 * 1024))} MB is available`
+    )
   }
   return directory
 }

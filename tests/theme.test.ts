@@ -57,3 +57,33 @@ describe('theme', () => {
     expect(names(":root[data-theme='light']")).toEqual(names(':root'))
   })
 })
+
+/** WCAG contrast ratio of two #rrggbb colours. */
+function contrast(a: string, b: string): number {
+  const luminance = (hex: string): number => {
+    const [r, g, bl] = [1, 3, 5].map((i) => {
+      const channel = parseInt(hex.slice(i, i + 2), 16) / 255
+      return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl
+  }
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (light + 0.05) / (dark + 0.05)
+}
+
+describe('light theme contrast', () => {
+  const light = (name: string): string => cssVar(":root[data-theme='light']", name) ?? ''
+
+  it('keeps the text on the danger button readable', () => {
+    expect(contrast(light('--tb-on-danger'), light('--tb-danger'))).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('keeps grips, the options icon and the switch track visible (3:1 for controls)', () => {
+    const surface = light('--tb-surface')
+    for (const name of ['--tb-drag', '--tb-round-drag', '--tb-round-muted']) {
+      expect(contrast(light(name), surface), name).toBeGreaterThanOrEqual(3)
+    }
+    expect(contrast(light('--switch-off'), light('--panel'))).toBeGreaterThanOrEqual(3)
+    expect(contrast(light('--knob'), light('--switch-off'))).toBeGreaterThanOrEqual(3)
+  })
+})

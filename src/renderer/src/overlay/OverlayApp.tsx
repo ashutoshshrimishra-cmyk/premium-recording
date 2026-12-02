@@ -16,6 +16,7 @@ import type {
 } from '../../../shared/ipc-schemas'
 import { AnnotationStore, translateAnnotation, type Point } from './annotationModel'
 import { sameLayerKey, type LayerKey } from './layerCache'
+import { onStampImageChange, preloadStampImage } from './stampImages'
 import {
   drawAnnotation,
   drawSelection,
@@ -46,6 +47,8 @@ import {
   DEFAULT_WIDTH
 } from './options'
 import { DEFAULT_PEN_TYPE, type PenType } from './penStyles'
+import { overlayShellClass } from './hitSurface'
+import { createFirstUseLog } from './canvasDiagnostics'
 
 type CanvasTool = Exclude<OverlayTool, 'mouse'>
 
@@ -98,6 +101,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   const cursorFrameRef = useRef<number | null>(null)
   const cursorTickRef = useRef<() => void>(() => undefined)
   const cursorLayerDirtyRef = useRef(false)
+  const firstUseLogRef = useRef<ReturnType<typeof createFirstUseLog> | null>(null)
 
   if (storeRef.current === null) storeRef.current = new AnnotationStore()
 
@@ -130,6 +134,14 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
     if (cursorFrameRef.current === null) {
       cursorFrameRef.current = requestAnimationFrame(() => cursorTickRef.current())
     }
+  }, [])
+
+  /** Leaves a short trail in the app log, see canvasDiagnostics.ts. Never throws. */
+  const logFirstUse = useCallback((key: string, line: string): void => {
+    firstUseLogRef.current ??= createFirstUseLog((text) => {
+      window.api.diagnosticsLog(`canvas: ${text}`).catch(() => undefined)
+    })
+    firstUseLogRef.current(key, line)
   }, [])
 
   const markChanged = useCallback((): void => {
@@ -201,6 +213,10 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+      logFirstUse(
+        `down:${tool}:${interactive}`,
+        `pointer press (${event.pointerType}, button ${event.button}) with tool ${tool}, drawing ${interactive ? 'on' : 'off'}`
+      )
       if (
         interactive &&
         !hookSeenRef.current &&
@@ -257,6 +273,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
       color,
       eraseAt,
       interactive,
+      logFirstUse,
       markChanged,
       openTextEditor,
       penType,
@@ -411,6 +428,17 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
     }
   }, [scheduleCursor])
 
+  // An icon stamp that was drawn before its image arrived must appear once it has loaded. The
+  // cached layer would keep showing the blank until the next change, so it is rebuilt.
+  useEffect(
+    () =>
+      onStampImageChange(() => {
+        if (layerRef.current) layerRef.current.key = null
+        scheduleDraw()
+      }),
+    [scheduleDraw]
+  )
+
   // Commands from the toolbar window.
   useEffect(() => {
     return window.api.onOverlayCommand((command: OverlayCommand) => {
@@ -426,6 +454,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
           break
         case 'stamp':
           setStamp(command.stamp)
+          preloadStampImage(command.stamp)
           break
         case 'color':
           setColor(command.color)
@@ -478,6 +507,9 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   useEffect(() => {
     const store = storeRef.current
     if (!store) return
+    if (store.items.length > 0) {
+      logFirstUse('committed', `first annotation committed (${store.items.length} on the canvas)`)
+    }
     window.api
       .overlayReportHistory({
         canUndo: store.canUndo,
@@ -485,7 +517,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         hasAnnotations: store.items.length > 0
       })
       .catch((error: unknown) => console.error('Could not report annotation history', error))
-  }, [revision])
+  }, [logFirstUse, revision])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -624,6 +656,13 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   }, [color, interactive, revision, scheduleCursor, scheduleDraw, selectedId, stamp, tool, width])
 
   useEffect(() => {
+    logFirstUse(
+      'ready',
+      `ready, ${window.innerWidth}x${window.innerHeight} at scale ${window.devicePixelRatio}`
+    )
+  }, [logFirstUse])
+
+  useEffect(() => {
     if (textEditor) textInputRef.current?.focus()
   }, [textEditor])
 
@@ -639,7 +678,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   }
 
   return (
-    <main className="overlay-shell">
+    <main className={overlayShellClass(interactive)}>
       <canvas ref={cursorCanvasRef} className="overlay-cursor-layer" aria-hidden="true" />
       <canvas
         ref={canvasRef}

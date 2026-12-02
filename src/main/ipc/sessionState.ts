@@ -16,6 +16,18 @@ export function ownerLossTeardown(phase: SessionPhase): FileTeardown {
   return 'none'
 }
 
+/**
+ * True when the owner page is loading a new document (reload, Ctrl+R, navigation). The recorder
+ * lives in the page, so the session then has no owner, the same as a closed window. Hash and
+ * history changes inside the page and sub frames keep the page alive.
+ */
+export function isOwnerPageReplaced(navigation: {
+  isMainFrame: boolean
+  isSameDocument: boolean
+}): boolean {
+  return navigation.isMainFrame && !navigation.isSameDocument
+}
+
 /** True when the startup of `sessionId` must stop because its session was torn down or replaced. */
 export function isStartupCancelled(
   active: { id: string; tornDown: boolean } | undefined,

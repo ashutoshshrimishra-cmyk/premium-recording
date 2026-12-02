@@ -19,6 +19,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import Store from 'electron-store'
 import { is } from '@electron-toolkit/utils'
 import { isTopLevelFrame, isTrustedRendererUrl, type TrustedRenderer } from './trustedSender'
+import { createIpcFailureLogger } from './ipcFailure'
 import {
   getSourcesInputSchema,
   getSourcesOutputSchema,
@@ -112,6 +113,7 @@ import {
 import { toStopFailure } from '../recordingErrors'
 import { startDiskMonitor } from '../diskMonitor'
 import {
+  isOwnerPageReplaced,
   isStartupCancelled,
   once,
   ownerLossTeardown,
@@ -197,6 +199,27 @@ function isFromOwnApp(event: IpcMainInvokeEvent): boolean {
 
 function validateSender(event: IpcMainInvokeEvent): void {
   if (!isFromOwnApp(event)) throw new Error('IPC request blocked: untrusted sender')
+}
+
+const reportIpcFailure = createIpcFailureLogger((message) => log('warn', message))
+
+/**
+ * ipcMain.handle for the annotation and panel channels. A call that is rejected (sender check,
+ * Zod validation or the handler itself) is written to the log with its channel, then rethrown so
+ * the caller still gets the error.
+ */
+function handleLogged(
+  channel: string,
+  handler: (event: IpcMainInvokeEvent, input: unknown) => unknown
+): void {
+  ipcMain.handle(channel, async (event, input: unknown) => {
+    try {
+      return await handler(event, input)
+    } catch (error) {
+      reportIpcFailure(channel, error)
+      throw error
+    }
+  })
 }
 
 export function registerIpc(): void {
@@ -507,10 +530,18 @@ export function registerIpc(): void {
       log('warn', `Recording window went away during phase '${session.phase}'`)
       void session.end(ownerLossTeardown(session.phase))
     }
+    // A reload replaces the page that holds the recorder. Without this the session would stay
+    // active for good, and every later start would fail with "already in progress".
+    const onOwnerNavigation = (
+      event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>
+    ): void => {
+      if (isOwnerPageReplaced(event)) onOwnerLoss()
+    }
     const run = once(
       async () => {
         owner.removeListener('destroyed', onOwnerLoss)
         owner.removeListener('render-process-gone', onOwnerLoss)
+        owner.removeListener('did-start-navigation', onOwnerNavigation)
         session.stopMonitors?.()
         closeAnnotationOverlay()
         setSelectedSourceId('')
@@ -530,6 +561,7 @@ export function registerIpc(): void {
     }
     owner.on('destroyed', onOwnerLoss)
     owner.on('render-process-gone', onOwnerLoss)
+    owner.on('did-start-navigation', onOwnerNavigation)
     return session
   }
 
@@ -676,7 +708,7 @@ export function registerIpc(): void {
     }
   })
 
-  ipcMain.handle(IPC_CHANNELS.overlaySetInteractive, (event, input: unknown) => {
+  handleLogged(IPC_CHANNELS.overlaySetInteractive, (event, input: unknown) => {
     validateSender(event)
     if (!isAnnotationCanvasSender(event.sender.id)) {
       throw new Error('Only the annotation canvas can change interaction mode')
@@ -685,7 +717,7 @@ export function registerIpc(): void {
     return overlaySetInteractiveOutputSchema.parse(setAnnotationInteractive(interactive))
   })
 
-  ipcMain.handle(IPC_CHANNELS.overlayRequestStop, (event, input: unknown) => {
+  handleLogged(IPC_CHANNELS.overlayRequestStop, (event, input: unknown) => {
     validateSender(event)
     if (!isAnnotationOverlaySender(event.sender.id)) {
       throw new Error('Only the annotation overlay can request recording stop')
@@ -693,7 +725,7 @@ export function registerIpc(): void {
     overlayRequestStopInputSchema.parse(input)
     return overlayRequestStopOutputSchema.parse(requestRecordingStop())
   })
-  ipcMain.handle(IPC_CHANNELS.overlayCommand, (event, input: unknown) => {
+  handleLogged(IPC_CHANNELS.overlayCommand, (event, input: unknown) => {
     validateSender(event)
     if (!isAnnotationToolbarSender(event.sender.id)) {
       throw new Error('Only the annotation toolbar can send annotation commands')
@@ -702,7 +734,7 @@ export function registerIpc(): void {
     return overlayCommandOutputSchema.parse(forwardOverlayCommand(command))
   })
 
-  ipcMain.handle(IPC_CHANNELS.overlayReportHistory, (event, input: unknown) => {
+  handleLogged(IPC_CHANNELS.overlayReportHistory, (event, input: unknown) => {
     validateSender(event)
     if (!isAnnotationCanvasSender(event.sender.id)) {
       throw new Error('Only the annotation canvas can report history')
@@ -711,7 +743,7 @@ export function registerIpc(): void {
     return overlayReportHistoryOutputSchema.parse(forwardOverlayHistory(state))
   })
 
-  ipcMain.handle(IPC_CHANNELS.overlaySaveScreenshot, async (event, input: unknown) => {
+  handleLogged(IPC_CHANNELS.overlaySaveScreenshot, async (event, input: unknown) => {
     validateSender(event)
     if (!isAnnotationToolbarSender(event.sender.id)) {
       throw new Error('Only the annotation toolbar can save screenshots')
@@ -720,7 +752,7 @@ export function registerIpc(): void {
     return overlaySaveScreenshotOutputSchema.parse({ filePath: await saveAnnotationScreenshot() })
   })
 
-  ipcMain.handle(IPC_CHANNELS.panelMicCommand, (event, input: unknown) => {
+  handleLogged(IPC_CHANNELS.panelMicCommand, (event, input: unknown) => {
     validateSender(event)
     if (!isAnnotationToolbarSender(event.sender.id)) {
       throw new Error('Only the annotation panel can send microphone commands')
@@ -729,7 +761,7 @@ export function registerIpc(): void {
     return micCommandOutputSchema.parse(forwardMicCommand(command))
   })
 
-  ipcMain.handle(IPC_CHANNELS.recordingMicState, (event, input: unknown) => {
+  handleLogged(IPC_CHANNELS.recordingMicState, (event, input: unknown) => {
     validateSender(event)
     if (!isRecordingOwnerSender(event.sender.id)) {
       throw new Error('Only the recording window can publish microphone state')
@@ -738,7 +770,7 @@ export function registerIpc(): void {
     return micStateOutputSchema.parse(forwardMicState(state))
   })
 
-  ipcMain.handle(IPC_CHANNELS.panelGetLayout, (event, input: unknown) => {
+  handleLogged(IPC_CHANNELS.panelGetLayout, (event, input: unknown) => {
     validateSender(event)
     if (!isAnnotationToolbarSender(event.sender.id)) {
       throw new Error('Only the annotation panel can read the panel layout')
@@ -747,7 +779,7 @@ export function registerIpc(): void {
     return panelLayoutSchema.parse(getPanelLayout())
   })
 
-  ipcMain.handle(IPC_CHANNELS.panelSetLayout, (event, input: unknown) => {
+  handleLogged(IPC_CHANNELS.panelSetLayout, (event, input: unknown) => {
     validateSender(event)
     if (!isAnnotationToolbarSender(event.sender.id)) {
       throw new Error('Only the annotation panel can change the panel layout')

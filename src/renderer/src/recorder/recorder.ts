@@ -277,6 +277,12 @@ export class ScreenRecorder {
       this.cleanup()
       throw error
     }
+    // Stop was pressed while the format was being probed. The stop path already closed
+    // everything, so do not open the file, the overlay or minimize the window for nothing.
+    if (this.stopped) {
+      this.stopTracks()
+      throw new RecordingCancelledError()
+    }
     const mimeType = recorder.mimeType
     this.diagnostics.video = {
       ...this.diagnostics.video,
