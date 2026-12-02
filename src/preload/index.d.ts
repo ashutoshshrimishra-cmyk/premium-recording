@@ -21,6 +21,7 @@ import type {
   OverlayCursor,
   OverlayClick,
   OverlayHistoryState,
+  OverlayRenderState,
   OverlaySaveScreenshotOutput,
   MicCommand,
   MicState,
@@ -54,6 +55,7 @@ interface RecorderApi {
   overlaySendCommand(command: OverlayCommand): Promise<boolean>
   onOverlayCommand(callback: (command: OverlayCommand) => void): () => void
   overlayReportHistory(state: OverlayHistoryState): Promise<boolean>
+  overlayReportRenderState(state: OverlayRenderState): Promise<boolean>
   onOverlayHistoryChanged(callback: (state: OverlayHistoryState) => void): () => void
   overlaySaveScreenshot(): Promise<OverlaySaveScreenshotOutput>
   panelSendMicCommand(command: MicCommand): Promise<boolean>

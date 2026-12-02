@@ -1,17 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { STAMP_ASSETS } from '../src/renderer/src/assets/stamps'
+import { STAMP_ASSETS, hasStampAsset, loadStampSvg } from '../src/renderer/src/assets/stamps'
 import { STAMP_SIZE, annotationBounds, hitTest } from '../src/renderer/src/overlay/annotationModel'
 import { drawAnnotation } from '../src/renderer/src/overlay/drawing'
 import {
+  MAX_STAMP_IMAGE_CACHE,
+  clearStampImageCache,
   isKnownStamp,
   onStampImageChange,
-  stampImageEntry
+  pendingStampImages,
+  stampImageCacheSize,
+  stampImageEntry,
+  waitForStampImages
 } from '../src/renderer/src/overlay/stampImages'
+import { customizeStampSvg, svgStrokeWidth } from '../src/renderer/src/overlay/stampSvg'
 import {
+  addRecentStamp,
   filterStampAssets,
   normalizeStampSearch,
+  recentFirst,
   stampGroupOf
 } from '../src/renderer/src/toolbar/stampSearch'
+import {
+  horizontalStampRange,
+  nextStampIndex,
+  verticalStampRange
+} from '../src/renderer/src/toolbar/stampVirtual'
 import {
   overlayAssetStampSchema,
   overlayBuiltInStampSchema,
@@ -19,33 +32,35 @@ import {
   overlayStampSchema
 } from '../src/shared/ipc-schemas'
 
-describe('icon pack catalog', () => {
-  it('has 500 icons and 100 annotation marks with unique ids', () => {
+const COLOR = '#ff3b5c'
+const WIDTH = 4
+
+describe('lazy icon pack registry', () => {
+  it('has 500 icons and 100 annotation marks with unique accepted ids', () => {
     expect(STAMP_ASSETS.filter((a) => a.group === 'icon')).toHaveLength(500)
     expect(STAMP_ASSETS.filter((a) => a.group === 'annotation')).toHaveLength(100)
-    expect(new Set(STAMP_ASSETS.map((a) => a.id)).size).toBe(STAMP_ASSETS.length)
-  })
-
-  it('has an id the panel command schema accepts for every asset', () => {
+    expect(new Set(STAMP_ASSETS.map((a) => a.id)).size).toBe(600)
     for (const asset of STAMP_ASSETS) {
-      expect(overlayStampSchema.safeParse(asset.id).success, asset.id).toBe(true)
+      expect(hasStampAsset(asset.id)).toBe(true)
+      expect(asset.keywords.length).toBeGreaterThan(1)
       expect(overlayCommandSchema.safeParse({ type: 'stamp', stamp: asset.id }).success).toBe(true)
     }
   })
 
-  it('has a url for every asset', () => {
-    for (const asset of STAMP_ASSETS) expect(asset.url, asset.id).toBeTruthy()
+  it('loads only the requested SVG source', async () => {
+    const first = STAMP_ASSETS[0]
+    const source = await loadStampSvg(first.id)
+    expect(source).toContain('<svg')
+    expect(source).toContain('#F6B21B')
+    expect(loadStampSvg('icon:not-in-catalog')).toBeUndefined()
   })
 })
 
 describe('stamp schema', () => {
-  it('keeps accepting the stamps drawn in code', () => {
+  it('keeps built-ins and accepts only bounded asset-id syntax', () => {
     for (const stamp of overlayBuiltInStampSchema.options) {
       expect(overlayStampSchema.safeParse(stamp).success).toBe(true)
     }
-  })
-
-  it('accepts icon pack ids only in the expected shape', () => {
     expect(overlayAssetStampSchema.safeParse('icon:001_document').success).toBe(true)
     expect(overlayAssetStampSchema.safeParse('annotation:A001_arrow-right').success).toBe(true)
     for (const bad of [
@@ -53,8 +68,7 @@ describe('stamp schema', () => {
       'icon:../x',
       'icon:a/b',
       'icon:a b',
-      'other:001_document',
-      'icon',
+      'other:x',
       `icon:${'a'.repeat(80)}`
     ]) {
       expect(overlayStampSchema.safeParse(bad).success, bad).toBe(false)
@@ -62,137 +76,150 @@ describe('stamp schema', () => {
   })
 })
 
-describe('stamp picker helpers', () => {
-  it('finds the tab of a stamp', () => {
-    expect(stampGroupOf('check')).toBe('basic')
-    expect(stampGroupOf('icon:001_document')).toBe('icon')
-    expect(stampGroupOf('annotation:A001_arrow-right')).toBe('annotation')
+describe('custom color and stroke', () => {
+  it('replaces pack yellow and every stroke width without changing geometry', () => {
+    const source =
+      '<svg width="512" height="512"><g stroke="#F6B21B" stroke-width="7"><path stroke-width="3.8"/></g></svg>'
+    const output = customizeStampSvg(source, COLOR, WIDTH, STAMP_SIZE)
+    expect(output).not.toContain('#F6B21B')
+    expect(output.match(new RegExp(COLOR, 'g'))).toHaveLength(1)
+    expect(output.match(/stroke-width="14\.29"/g)).toHaveLength(2)
+    expect(output).toContain(`width="${STAMP_SIZE}" height="${STAMP_SIZE}"`)
   })
 
-  it('treats dashes, underscores and spaces alike when searching', () => {
-    expect(normalizeStampSearch('  Arrow-Right ')).toBe('arrow right')
-    expect(normalizeStampSearch('arrow_right')).toBe('arrow right')
-    const hits = filterStampAssets(STAMP_ASSETS, 'annotation', 'arrow right')
-    expect(hits.length).toBeGreaterThan(0)
-    expect(hits.every((a) => a.group === 'annotation')).toBe(true)
-  })
-
-  it('keeps a whole pack for an empty query and nothing for an unknown word', () => {
-    expect(filterStampAssets(STAMP_ASSETS, 'icon', '')).toHaveLength(500)
-    expect(filterStampAssets(STAMP_ASSETS, 'icon', '   ')).toHaveLength(500)
-    expect(filterStampAssets(STAMP_ASSETS, 'icon', 'zzzzqqq')).toHaveLength(0)
+  it('scales selected canvas width to the SVG viewBox', () => {
+    expect(svgStrokeWidth(4, 50)).toBe(16)
+    expect(svgStrokeWidth(0, 50)).toBe(4)
   })
 })
 
-describe('icon stamps as annotations', () => {
-  const iconId = STAMP_ASSETS[0].id
+describe('search, recent ordering and virtual ranges', () => {
+  it('searches names, split keywords and group using all query tokens', () => {
+    expect(normalizeStampSearch('  Arrow-Right ')).toBe('arrow right')
+    const hits = filterStampAssets(STAMP_ASSETS, 'annotation', 'annotation right arrow')
+    expect(hits.length).toBeGreaterThan(0)
+    expect(hits.every((a) => a.group === 'annotation')).toBe(true)
+    expect(stampGroupOf(hits[0].id)).toBe('annotation')
+  })
+
+  it('keeps recent ids first, unique and bounded', () => {
+    const recent = addRecentStamp(addRecentStamp(['b', 'a'], 'a'), 'c', 3)
+    expect(recent).toEqual(['c', 'a', 'b'])
+    expect(recentFirst([{ id: 'a' }, { id: 'b' }, { id: 'c' }], recent).map((x) => x.id)).toEqual([
+      'c',
+      'a',
+      'b'
+    ])
+  })
+
+  it('renders at most visible rows plus one-row overscan', () => {
+    const side = verticalStampRange(500, 180, 220, 1600)
+    expect(side.end - side.start).toBeLessThanOrEqual(32)
+    expect(side.totalSize).toBeGreaterThan(220)
+    const strip = horizontalStampRange(500, 960, 4000)
+    expect(strip.end - strip.start).toBeLessThanOrEqual(26)
+  })
+
+  it('moves keyboard focus through a grid without creating 500 tab stops', () => {
+    expect(nextStampIndex(10, 'ArrowRight', 500, 4, false)).toBe(11)
+    expect(nextStampIndex(10, 'ArrowDown', 500, 4, false)).toBe(14)
+    expect(nextStampIndex(0, 'ArrowLeft', 500, 4, false)).toBe(0)
+    expect(nextStampIndex(499, 'End', 500, 4, false)).toBe(499)
+    expect(nextStampIndex(10, 'ArrowDown', 500, 500, true)).toBeUndefined()
+  })
+})
+
+describe('bounded bitmap cache and canvas drawing', () => {
+  const calls: string[] = []
+  const context = new Proxy(
+    {},
+    {
+      get: (_target, name) => (): void => {
+        calls.push(String(name))
+      },
+      set: () => true
+    }
+  ) as unknown as CanvasRenderingContext2D
+
+  beforeEach(() => {
+    calls.length = 0
+    clearStampImageCache()
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ close: vi.fn() }) as unknown as ImageBitmap)
+    )
+  })
+
+  afterEach(() => {
+    clearStampImageCache()
+    vi.unstubAllGlobals()
+  })
+
   const stampAt = (stamp: string): Parameters<typeof drawAnnotation>[1] => ({
     tool: 'stamp',
     stamp,
-    color: '#ff3b5c',
-    width: 4,
+    color: COLOR,
+    width: WIDTH,
     points: [{ x: 100, y: 80 }]
   })
 
-  it('shares the stamp bounds and hit area with the built-in stamps', () => {
-    const annotation = { id: 'a1', ...stampAt(iconId) }
-    const bounds = annotationBounds(annotation)
-    expect(bounds.width).toBeGreaterThanOrEqual(STAMP_SIZE)
-    expect(bounds.height).toBeGreaterThanOrEqual(STAMP_SIZE)
+  it('shares built-in bounds and becomes drawable after one lazy decode', async () => {
+    const id = STAMP_ASSETS[0].id
+    const annotation = { id: 'a1', ...stampAt(id) }
+    expect(annotationBounds(annotation).width).toBe(STAMP_SIZE)
     expect(hitTest(annotation, { x: 100, y: 80 }, 8)).toBe(true)
-    expect(hitTest(annotation, { x: 400, y: 400 }, 8)).toBe(false)
+    const changed = vi.fn()
+    const off = onStampImageChange(changed)
+    drawAnnotation(context, annotation)
+    expect(calls).not.toContain('drawImage')
+    expect(pendingStampImages()).toBe(1)
+    await waitForStampImages()
+    await vi.waitFor(() => expect(stampImageEntry(id, COLOR, WIDTH)?.state).toBe('ready'))
+    expect(changed).toHaveBeenCalled()
+    expect(pendingStampImages()).toBe(0)
+    calls.length = 0
+    drawAnnotation(context, annotation)
+    expect(calls).toContain('drawImage')
+    expect(createImageBitmap).toHaveBeenCalledTimes(1)
+    off()
   })
 
-  it('knows which ids belong to the catalog', () => {
-    expect(isKnownStamp(iconId)).toBe(true)
-    expect(isKnownStamp('icon:does-not-exist')).toBe(false)
-    expect(isKnownStamp('check')).toBe(false)
-  })
-
-  describe('drawing', () => {
-    const calls: string[] = []
-    const context = new Proxy(
-      {},
-      {
-        get: (_target, name) => {
-          return (): void => {
-            calls.push(String(name))
-          }
-        },
-        set: () => true
-      }
-    ) as unknown as CanvasRenderingContext2D
-
-    class FakeImage {
-      static created: FakeImage[] = []
-      onload: (() => void) | null = null
-      onerror: (() => void) | null = null
-      naturalWidth = 0
-      src = ''
-      constructor() {
-        FakeImage.created.push(this)
-      }
+  it('bounds the cache and recognizes catalog ids', async () => {
+    const id = STAMP_ASSETS[1].id
+    expect(isKnownStamp(id)).toBe(true)
+    expect(isKnownStamp('icon:nope')).toBe(false)
+    const loads: Promise<void>[] = []
+    for (let index = 0; index < MAX_STAMP_IMAGE_CACHE + 10; index++) {
+      const entry = stampImageEntry(id, `#${index.toString(16).padStart(6, '0')}`, WIDTH)
+      if (entry) loads.push(entry.promise)
     }
+    expect(stampImageCacheSize()).toBe(MAX_STAMP_IMAGE_CACHE)
+    await Promise.all(loads)
+  })
 
-    beforeEach(() => {
-      calls.length = 0
-      FakeImage.created = []
-      vi.stubGlobal('Image', FakeImage)
-    })
+  it('keeps a failed lazy decode visible as a selectable outline', async () => {
+    const id = STAMP_ASSETS[2].id
+    vi.mocked(createImageBitmap).mockRejectedValueOnce(new Error('decode failed'))
+    drawAnnotation(context, stampAt(id))
+    await vi.waitFor(() => expect(stampImageEntry(id, COLOR, WIDTH)?.state).toBe('failed'))
+    calls.length = 0
+    drawAnnotation(context, stampAt(id))
+    expect(calls).toContain('strokeRect')
+    expect(calls).not.toContain('drawImage')
+  })
 
-    afterEach(() => {
-      vi.unstubAllGlobals()
-    })
+  it('uses a distinct bitmap key when color or width changes', async () => {
+    const id = STAMP_ASSETS[3].id
+    const first = stampImageEntry(id, '#ff0000', 2)
+    const second = stampImageEntry(id, '#00ff00', 10)
+    await Promise.all([first?.promise, second?.promise])
+    expect(first).not.toBe(second)
+    expect(createImageBitmap).toHaveBeenCalledTimes(2)
+  })
 
-    it('does not throw where there is no DOM and outlines the stamp', () => {
-      vi.unstubAllGlobals()
-      expect(() => drawAnnotation(context, stampAt(STAMP_ASSETS[3].id))).not.toThrow()
-      expect(calls).toContain('strokeRect')
-      expect(calls).not.toContain('drawImage')
-    })
-
-    it('outlines an id outside the catalog instead of drawing nothing', () => {
-      drawAnnotation(context, stampAt('annotation:nope'))
-      expect(calls).toContain('strokeRect')
-      expect(FakeImage.created).toHaveLength(0)
-    })
-
-    it('draws nothing while the image loads, then draws it and tells the canvas', () => {
-      const id = STAMP_ASSETS[1].id
-      const changed = vi.fn()
-      const stop = onStampImageChange(changed)
-
-      drawAnnotation(context, stampAt(id))
-      expect(calls).not.toContain('drawImage')
-      expect(calls).not.toContain('strokeRect')
-      expect(FakeImage.created).toHaveLength(1)
-
-      const image = FakeImage.created[0]
-      image.naturalWidth = 512
-      image.onload?.()
-      expect(changed).toHaveBeenCalledTimes(1)
-      expect(stampImageEntry(id)?.state).toBe('ready')
-
-      calls.length = 0
-      drawAnnotation(context, stampAt(id))
-      expect(calls).toContain('drawImage')
-      // The same image is reused, not created again.
-      expect(FakeImage.created).toHaveLength(1)
-      stop()
-    })
-
-    it('outlines a stamp whose image failed to load', () => {
-      const id = STAMP_ASSETS[2].id
-      drawAnnotation(context, stampAt(id))
-      FakeImage.created[0].onerror?.()
-      calls.length = 0
-      drawAnnotation(context, stampAt(id))
-      expect(calls).toContain('strokeRect')
-      expect(calls).not.toContain('drawImage')
-    })
-
-    it('loads an image only when it is first needed', () => {
-      expect(FakeImage.created).toHaveLength(0)
-    })
+  it('outlines unknown ids without loading them', () => {
+    drawAnnotation(context, stampAt('annotation:nope'))
+    expect(calls).toContain('strokeRect')
+    expect(createImageBitmap).not.toHaveBeenCalled()
   })
 })

@@ -70,9 +70,15 @@ export function measureText(
  * the load finishes (see onStampImageChange). An id outside the catalog, or an image that failed to
  * load, gets a dashed outline so the stamp stays visible and can still be selected or erased.
  */
-function drawAssetStamp(context: CanvasRenderingContext2D, id: string, half: number): void {
-  const entry = stampImageEntry(id)
-  if (entry?.state === 'ready' && entry.image.naturalWidth > 0) {
+function drawAssetStamp(
+  context: CanvasRenderingContext2D,
+  id: string,
+  color: string,
+  width: number,
+  half: number
+): void {
+  const entry = stampImageEntry(id, color, width)
+  if (entry?.state === 'ready' && entry.image) {
     context.drawImage(entry.image, -half, -half, STAMP_SIZE, STAMP_SIZE)
     return
   }
@@ -206,7 +212,7 @@ function drawStamp(context: CanvasRenderingContext2D, annotation: DraftAnnotatio
       break
     }
     default:
-      drawAssetStamp(context, String(annotation.stamp), half)
+      drawAssetStamp(context, String(annotation.stamp), annotation.color, annotation.width, half)
   }
 }
 

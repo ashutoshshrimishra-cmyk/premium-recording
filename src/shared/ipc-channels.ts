@@ -20,6 +20,7 @@ export const IPC_CHANNELS = {
   overlayClick: 'overlay-click',
   overlayReportHistory: 'overlay-report-history',
   overlayHistoryChanged: 'overlay-history-changed',
+  overlayReportRenderState: 'overlay-report-render-state',
   overlaySaveScreenshot: 'overlay-save-screenshot',
   panelMicCommand: 'panel-mic-command',
   recordingMicCommand: 'recording-mic-command',

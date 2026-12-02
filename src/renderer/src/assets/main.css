@@ -199,7 +199,8 @@ html.overlay-view #root {
   background: rgb(0 0 0 / 1%);
 }
 
-.overlay-cursor-layer {
+.overlay-cursor-layer,
+.overlay-transient-layer {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -418,7 +419,7 @@ html.toolbar-view #root {
   max-width: 174px;
 }
 
-/* Stamp picker: tabs, then either the stamps drawn in code or a searchable grid of icons. */
+/* Stamp picker: metadata is cheap; only visible virtual cells load their SVG module. */
 .tb-stamps {
   display: flex;
   width: 100%;
@@ -434,11 +435,17 @@ html.toolbar-view #root {
   gap: 6px;
 }
 
+.tb-stamps__search-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
 .tb-stamps__search {
   width: 100%;
   min-width: 0;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 32px 0 10px;
   border: 1px solid var(--tb-border);
   border-radius: 8px;
   background: var(--tb-chip-bg);
@@ -451,26 +458,52 @@ html.toolbar-view #root {
   outline-offset: 1px;
 }
 
-/* As many columns as fit the panel, so the grid is never wider than its container. */
+.tb-stamps__clear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tb-chip-text);
+}
+
+.tb-stamps__clear:hover {
+  background: var(--tb-chip-hover);
+}
+
 .tb-stamps__grid {
-  display: grid;
-  min-height: 0;
-  max-height: 220px;
-  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
-  gap: 4px;
+  position: relative;
+  height: clamp(40px, calc(100vh - 150px), 220px);
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
+  contain: strict;
+}
+
+.tb-stamps__virtual {
+  position: relative;
 }
 
 .tb-stamp {
+  position: absolute;
   display: flex;
+  width: 36px;
   height: 36px;
+  margin: 2px;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
+  will-change: transform;
 }
 
 .tb-stamp:hover {
@@ -486,12 +519,24 @@ html.toolbar-view #root {
   pointer-events: none;
 }
 
-/* The round popover is 288px tall and holds the layout buttons too, so its grid is shorter. */
-.tb-round-pop .tb-stamps__grid {
-  max-height: 120px;
+.tb-stamp__loading {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--tb-border);
+  border-top-color: var(--tb-accent);
+  border-radius: 50%;
 }
 
-/* Top and bottom docks give the options a single 56px row: tabs, search and a scrolling strip. */
+.tb-stamps__empty {
+  padding: 8px 2px;
+}
+
+/* The round popover is 288px tall and holds the layout buttons too. */
+.tb-round-pop .tb-stamps__grid {
+  height: clamp(40px, calc(100vh - 168px), 120px);
+}
+
+/* Top and bottom docks use one horizontal virtual strip. */
 .tb-options:not(.tb-options--side) .tb-stamps {
   flex-direction: row;
   align-items: center;
@@ -503,8 +548,8 @@ html.toolbar-view #root {
   flex-wrap: nowrap;
 }
 
-.tb-options:not(.tb-options--side) .tb-stamps__search {
-  width: 140px;
+.tb-options:not(.tb-options--side) .tb-stamps__search-wrap {
+  width: 160px;
   flex: none;
 }
 
@@ -515,17 +560,13 @@ html.toolbar-view #root {
 }
 
 .tb-options:not(.tb-options--side) .tb-stamps__grid {
-  display: flex;
-  min-width: 0;
-  max-height: none;
+  width: auto;
+  min-width: 80px;
+  max-width: 960px;
+  height: 40px;
   flex: 1;
   overflow-x: auto;
   overflow-y: hidden;
-}
-
-.tb-options:not(.tb-options--side) .tb-stamp {
-  width: 36px;
-  flex: none;
 }
 
 .tb-chip:hover {

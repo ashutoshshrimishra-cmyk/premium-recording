@@ -288,6 +288,12 @@ export const overlayHistoryStateSchema = z.object({
 })
 export const overlayReportHistoryOutputSchema = z.boolean()
 
+/** Asset decode work that must finish before the desktop capturer takes a PNG. */
+export const overlayRenderStateSchema = z.object({
+  pendingAssets: z.number().int().min(0).max(64)
+})
+export const overlayReportRenderStateOutputSchema = z.boolean()
+
 export const overlaySaveScreenshotInputSchema = z.void()
 export const overlaySaveScreenshotOutputSchema = z.object({ filePath: pathString })
 
@@ -381,6 +387,7 @@ export type OverlayCursor = z.infer<typeof overlayCursorSchema>
 export type OverlayClick = z.infer<typeof overlayClickSchema>
 export type OverlayCommand = z.infer<typeof overlayCommandSchema>
 export type OverlayHistoryState = z.infer<typeof overlayHistoryStateSchema>
+export type OverlayRenderState = z.infer<typeof overlayRenderStateSchema>
 export type MicCommand = z.infer<typeof micCommandSchema>
 export type MicState = z.infer<typeof micStateSchema>
 export type PanelDock = z.infer<typeof panelDockSchema>

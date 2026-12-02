@@ -1,60 +1,186 @@
-import { STAMP_ASSETS } from '../assets/stamps'
+import { hasStampAsset, loadStampSvg } from '../assets/stamps'
+import { STAMP_SIZE } from './annotationModel'
+import { customizeStampSvg, stampSvgDataUrl } from './stampSvg'
 
 export type StampImageState = 'loading' | 'ready' | 'failed'
 
 export interface StampImageEntry {
-  image: HTMLImageElement
+  image?: CanvasImageSource
   state: StampImageState
+  /** Settles after this decode either becomes ready or falls back to failed. */
+  promise: Promise<void>
 }
 
-const urlById = new Map(STAMP_ASSETS.map((asset) => [asset.id, asset.url]))
-const entries = new Map<string, StampImageEntry>()
+interface CachedStampImage extends StampImageEntry {
+  disposed: boolean
+}
+
+export const MAX_STAMP_IMAGE_CACHE = 64
+const entries = new Map<string, CachedStampImage>()
 const listeners = new Set<() => void>()
+let firstDecodeLogged = false
 
-/** True when the id belongs to one of the bundled icon packs. */
+const cacheKey = (id: string, color: string, width: number, size: number): string =>
+  `${id}|${color.toLowerCase()}|${width}|${size}`
+
 export function isKnownStamp(id: string): boolean {
-  return urlById.has(id)
+  return hasStampAsset(id)
 }
 
-/** Called after any stamp image finished loading or failed, so the canvas can redraw. */
 export function onStampImageChange(listener: () => void): () => void {
   listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
+  return () => listeners.delete(listener)
 }
 
 function notify(): void {
   for (const listener of [...listeners]) listener()
 }
 
-/**
- * The image of an icon stamp. Loading starts on the first call, not at startup: there are 600
- * icons and only a few are ever used. Returns undefined for an id outside the catalog, or where
- * there is no DOM (unit tests).
- */
-export function stampImageEntry(id: string): StampImageEntry | undefined {
-  const known = entries.get(id)
-  if (known) return known
-  const url = urlById.get(id)
-  if (!url || typeof Image === 'undefined') return undefined
+function closeImage(image: CanvasImageSource | undefined): void {
+  if (image && 'close' in image && typeof image.close === 'function') image.close()
+}
 
-  const image = new Image()
-  const entry: StampImageEntry = { image, state: 'loading' }
-  entries.set(id, entry)
-  image.onload = (): void => {
-    entry.state = 'ready'
-    notify()
+function trimCache(): void {
+  while (entries.size > MAX_STAMP_IMAGE_CACHE) {
+    const oldest = entries.entries().next().value as [string, CachedStampImage] | undefined
+    if (!oldest) return
+    entries.delete(oldest[0])
+    oldest[1].disposed = true
+    closeImage(oldest[1].image)
   }
-  image.onerror = (): void => {
-    entry.state = 'failed'
-    notify()
+}
+
+function touch(key: string, entry: CachedStampImage): void {
+  entries.delete(key)
+  entries.set(key, entry)
+}
+
+async function imageFromSvg(svg: string, size: number): Promise<CanvasImageSource> {
+  if (typeof createImageBitmap === 'function') {
+    return createImageBitmap(new Blob([svg], { type: 'image/svg+xml' }), {
+      resizeWidth: size,
+      resizeHeight: size,
+      resizeQuality: 'high'
+    })
   }
-  image.src = url
+  if (typeof Image === 'undefined') throw new Error('No image decoder is available')
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image()
+    image.onload = (): void => resolve(image)
+    image.onerror = (): void => reject(new Error('Could not decode stamp SVG'))
+    image.src = stampSvgDataUrl(svg)
+  })
+}
+
+/**
+ * Returns one lazily-created, recolored bitmap. The LRU holds at most 64 color/width variants;
+ * 56px ImageBitmaps keep the worst-case decoded pixel memory below 1 MB.
+ */
+export function stampImageEntry(
+  id: string,
+  color: string,
+  width: number,
+  size = STAMP_SIZE
+): StampImageEntry | undefined {
+  const key = cacheKey(id, color, width, size)
+  const known = entries.get(key)
+  if (known) {
+    touch(key, known)
+    return known
+  }
+  if (!hasStampAsset(id)) return undefined
+  if (typeof createImageBitmap === 'undefined' && typeof Image === 'undefined') return undefined
+  const load = loadStampSvg(id)
+  if (!load) return undefined
+
+  let settle: () => void = () => undefined
+  const startedAt = typeof performance === 'undefined' ? 0 : performance.now()
+  const entry: CachedStampImage = {
+    state: 'loading',
+    disposed: false,
+    promise: new Promise<void>((resolve) => {
+      settle = resolve
+    })
+  }
+  entries.set(key, entry)
+  trimCache()
+  void load
+    .then((source) => customizeStampSvg(source, color, width, size))
+    .then((svg) => imageFromSvg(svg, size))
+    .then((image) => {
+      if (entry.disposed) {
+        closeImage(image)
+        return
+      }
+      entry.image = image
+      entry.state = 'ready'
+      if (!firstDecodeLogged && typeof window !== 'undefined') {
+        firstDecodeLogged = true
+        const elapsed = Math.max(0, performance.now() - startedAt).toFixed(1)
+        void window.api
+          .diagnosticsLog(
+            `Stamp SVG ready: ${id} in ${elapsed} ms, ${size}px bitmap, cache ${entries.size}/${MAX_STAMP_IMAGE_CACHE}`
+          )
+          .catch(() => undefined)
+      }
+    })
+    .catch((error: unknown) => {
+      if (entry.disposed) return
+      entry.state = 'failed'
+      if (typeof window !== 'undefined') {
+        const detail = error instanceof Error ? error.message : String(error)
+        void window.api
+          .diagnosticsLog(`Stamp SVG failed: ${id} (${detail.slice(0, 300)})`)
+          .catch(() => undefined)
+      }
+    })
+    .finally(() => {
+      settle()
+      notify()
+    })
+  notify()
   return entry
 }
 
-/** Starts loading an icon stamp so it is ready when the user places it. */
-export function preloadStampImage(id: string): void {
-  stampImageEntry(id)
+export function preloadStampImage(
+  id: string,
+  color: string,
+  width: number,
+  size = STAMP_SIZE
+): Promise<void> {
+  const entry = stampImageEntry(id, color, width, size)
+  if (!entry) {
+    queueMicrotask(notify)
+    return Promise.resolve()
+  }
+  // A cached bitmap has no load transition to notify. Emit one so the main-process screenshot gate
+  // opened by a new stamp/color/width command can be acknowledged after the next canvas paint.
+  if (entry.state !== 'loading') queueMicrotask(notify)
+  return entry.promise
+}
+
+export function pendingStampImages(): number {
+  let pending = 0
+  for (const entry of entries.values()) if (entry.state === 'loading') pending++
+  return pending
+}
+
+/** Waits for the currently relevant bitmap loads; newly requested variants require another call. */
+export async function waitForStampImages(): Promise<void> {
+  const pending = [...entries.values()]
+    .filter((entry) => entry.state === 'loading')
+    .map((entry) => entry.promise)
+  await Promise.all(pending)
+}
+
+export function clearStampImageCache(): void {
+  for (const entry of entries.values()) {
+    entry.disposed = true
+    closeImage(entry.image)
+  }
+  entries.clear()
+}
+
+export function stampImageCacheSize(): number {
+  return entries.size
 }

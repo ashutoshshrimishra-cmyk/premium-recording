@@ -18,6 +18,7 @@ import type {
   MicState,
   OverlayCommand,
   OverlayHistoryState,
+  OverlayRenderState,
   PanelLayout
 } from '../../shared/ipc-schemas'
 import { screenshotFileName } from '../screenshotName'
@@ -26,6 +27,8 @@ import { getTheme, registerThemedWindow } from '../theme'
 import { themeArgument, themeBackground } from '../../shared/theme'
 import { startCursorHook, stopCursorHook } from '../cursorHook'
 import {
+  CURSOR_IDLE_POLL_MS,
+  CURSOR_POLL_MS,
   displayChangeAction,
   isPointInRect,
   nextCursorPollDelay,
@@ -81,6 +84,10 @@ let screenshotDir: string | undefined
 let interactive = true
 /** True after a command was dropped because the canvas is missing, so that is logged once per session. */
 let droppedCommandLogged = false
+/** Main-process gate that prevents a PNG from racing a lazy SVG decode in the canvas renderer. */
+let assetRenderPending = false
+let selectedAssetStamp = false
+const renderReadyWaiters = new Set<() => void>()
 let panelDock: PanelDock = DEFAULT_DOCK
 let panelExpanded = false
 /** Round layout: the panel is shrunk to a dot. The popover is closed while it is. */
@@ -121,6 +128,16 @@ function stopCursorFeed(): void {
  */
 function startCursorFeed(): void {
   stopCursorFeed()
+  log(
+    'info',
+    `Cursor performance: ${CURSOR_POLL_MS} ms moving / ${CURSOR_IDLE_POLL_MS} ms idle polling, changed samples only; overlay paints on requestAnimationFrame`
+  )
+  if (process.platform === 'win32') {
+    log(
+      'info',
+      'Windows proof: verify cursor smoothness and Capture performance FPS lines on this machine'
+    )
+  }
   let lastMoveAt = Date.now()
   const poll = (): void => {
     cursorTimer = undefined
@@ -528,6 +545,9 @@ export async function openAnnotationOverlay(
   screenshotDir = saveDir
   interactive = true
   droppedCommandLogged = false
+  assetRenderPending = false
+  selectedAssetStamp = false
+  renderReadyWaiters.clear()
   const errors: string[] = []
 
   try {
@@ -607,8 +627,48 @@ export function forwardOverlayCommand(command: OverlayCommand): boolean {
     return false
   }
   if (command.type === 'tool') setAnnotationInteractive(command.tool !== 'mouse')
+  if (command.type === 'stamp') {
+    selectedAssetStamp =
+      command.stamp.startsWith('icon:') || command.stamp.startsWith('annotation:')
+    if (selectedAssetStamp) assetRenderPending = true
+  } else if ((command.type === 'color' || command.type === 'width') && selectedAssetStamp) {
+    assetRenderPending = true
+  }
   canvasWindow.webContents.send(IPC_CHANNELS.overlayCommandReceived, command)
   return true
+}
+
+/** Canvas acknowledgement after pending SVGs have painted into the cached annotation layer. */
+export function reportOverlayRenderState(state: OverlayRenderState): boolean {
+  assetRenderPending = state.pendingAssets > 0
+  if (!assetRenderPending) {
+    for (const resolve of [...renderReadyWaiters]) resolve()
+    renderReadyWaiters.clear()
+  }
+  return true
+}
+
+async function waitForAssetRender(timeoutMs = 3000): Promise<number> {
+  if (!assetRenderPending) return 0
+  const started = Date.now()
+  await new Promise<void>((resolve, reject) => {
+    let done = false
+    const finish = (): void => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      renderReadyWaiters.delete(finish)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      if (done) return
+      done = true
+      renderReadyWaiters.delete(finish)
+      reject(new Error('The selected stamp is still loading; try Save again'))
+    }, timeoutMs)
+    renderReadyWaiters.add(finish)
+  })
+  return Date.now() - started
 }
 
 /** Canvas to toolbar. */
@@ -657,6 +717,10 @@ async function writeScreenshot(png: Buffer): Promise<string> {
 export async function saveAnnotationScreenshot(): Promise<string> {
   const display = overlayDisplay
   if (!display) throw new Error('Annotation overlay is not running')
+  const waitedMs = await waitForAssetRender()
+  if (waitedMs > 0) {
+    log('info', `Stamp PNG readiness: waited ${waitedMs} ms for the canvas bitmap to paint`)
+  }
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
     thumbnailSize: {
@@ -762,6 +826,10 @@ export function closeAnnotationOverlay(): void {
   canvasWindow = undefined
   toolbarWindow = undefined
   interactive = true
+  assetRenderPending = false
+  selectedAssetStamp = false
+  for (const resolve of [...renderReadyWaiters]) resolve()
+  renderReadyWaiters.clear()
   for (const win of windows) {
     if (isAlive(win)) win.destroy()
   }

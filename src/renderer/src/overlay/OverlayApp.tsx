@@ -16,7 +16,7 @@ import type {
 } from '../../../shared/ipc-schemas'
 import { AnnotationStore, translateAnnotation, type Point } from './annotationModel'
 import { sameLayerKey, type LayerKey } from './layerCache'
-import { onStampImageChange, preloadStampImage } from './stampImages'
+import { onStampImageChange, pendingStampImages, preloadStampImage } from './stampImages'
 import {
   drawAnnotation,
   drawSelection,
@@ -79,10 +79,14 @@ const CURSORS: Record<CanvasTool, string> = {
  */
 const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const transientCanvasRef = useRef<HTMLCanvasElement>(null)
   const storeRef = useRef<AnnotationStore | null>(null)
   const draftRef = useRef<DraftAnnotation | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const layerRef = useRef<{ canvas: HTMLCanvasElement; key: LayerKey | null } | null>(null)
+  const presentedKeyRef = useRef<LayerKey | null>(null)
+  const incrementalPenIndexRef = useRef(0)
+  const incrementalPenActiveRef = useRef(false)
   const hoverRef = useRef<Point | undefined>(undefined)
   const activePointerRef = useRef<number | null>(null)
   const frameRef = useRef<number | null>(null)
@@ -302,13 +306,22 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         scheduleDraw()
       } else if (draftRef.current) {
         if (draftRef.current.tool === 'pen') {
-          const previous = draftRef.current.points[draftRef.current.points.length - 1]
-          if (Math.hypot(point.x - previous.x, point.y - previous.y) >= 1) {
-            draftRef.current.points.push(point)
+          const bounds = event.currentTarget.getBoundingClientRect()
+          const native = event.nativeEvent
+          const samples =
+            typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents() : [native]
+          for (const sample of samples) {
+            const next = { x: sample.clientX - bounds.left, y: sample.clientY - bounds.top }
+            const previous = draftRef.current.points[draftRef.current.points.length - 1]
+            // Ignore duplicate/sub-pixel samples. They amplify smoothing jitter and path work.
+            if (Math.hypot(next.x - previous.x, next.y - previous.y) >= 0.75) {
+              draftRef.current.points.push(next)
+            }
           }
         } else {
           draftRef.current.points[1] = point
         }
+        // Pointer events are batched into one paint per display frame.
         scheduleDraw()
       }
       event.preventDefault()
@@ -428,16 +441,63 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
     }
   }, [scheduleCursor])
 
-  // An icon stamp that was drawn before its image arrived must appear once it has loaded. The
-  // cached layer would keep showing the blank until the next change, so it is rebuilt.
-  useEffect(
-    () =>
-      onStampImageChange(() => {
-        if (layerRef.current) layerRef.current.key = null
-        scheduleDraw()
-      }),
-    [scheduleDraw]
-  )
+  // Image state changes invalidate the static layer. A zero-pending acknowledgement is sent only
+  // after two animation frames, so Save PNG cannot overtake the canvas paint on a slow machine.
+  useEffect(() => {
+    let reportFrame: number | null = null
+    let confirmFrame: number | null = null
+    const report = (): void => {
+      const pendingAssets = pendingStampImages()
+      if (pendingAssets > 0) {
+        void window.api.overlayReportRenderState({ pendingAssets }).catch(() => undefined)
+        return
+      }
+      reportFrame = requestAnimationFrame(() => {
+        reportFrame = null
+        confirmFrame = requestAnimationFrame(() => {
+          confirmFrame = null
+          void window.api.overlayReportRenderState({ pendingAssets: 0 }).catch(() => undefined)
+        })
+      })
+    }
+    const off = onStampImageChange(() => {
+      if (layerRef.current) layerRef.current.key = null
+      presentedKeyRef.current = null
+      scheduleDraw()
+      report()
+    })
+    report()
+    return () => {
+      off()
+      if (reportFrame !== null) cancelAnimationFrame(reportFrame)
+      if (confirmFrame !== null) cancelAnimationFrame(confirmFrame)
+    }
+  }, [scheduleDraw])
+
+  // Keep the selected variant warm. Cached variants still acknowledge the main-process PNG gate.
+  useEffect(() => {
+    let cancelled = false
+    let firstFrame: number | null = null
+    let secondFrame: number | null = null
+    void preloadStampImage(stamp, color, width).then(() => {
+      if (cancelled) return
+      scheduleDraw()
+      firstFrame = requestAnimationFrame(() => {
+        firstFrame = null
+        secondFrame = requestAnimationFrame(() => {
+          secondFrame = null
+          void window.api
+            .overlayReportRenderState({ pendingAssets: pendingStampImages() })
+            .catch(() => undefined)
+        })
+      })
+    })
+    return () => {
+      cancelled = true
+      if (firstFrame !== null) cancelAnimationFrame(firstFrame)
+      if (secondFrame !== null) cancelAnimationFrame(secondFrame)
+    }
+  }, [color, scheduleDraw, stamp, width])
 
   // Commands from the toolbar window.
   useEffect(() => {
@@ -454,7 +514,6 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
           break
         case 'stamp':
           setStamp(command.stamp)
-          preloadStampImage(command.stamp)
           break
         case 'color':
           setColor(command.color)
@@ -553,25 +612,28 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
     const drawFrame = (): void => {
       frameRef.current = null
       const canvas = canvasRef.current
+      const transientCanvas = transientCanvasRef.current
       const context = canvas?.getContext('2d')
-      if (!canvas || !context) return
+      const transient = transientCanvas?.getContext('2d')
+      if (!canvas || !transientCanvas || !context || !transient) return
 
       const bounds = canvas.getBoundingClientRect()
       const ratio = Math.max(1, window.devicePixelRatio || 1)
       const pixelWidth = Math.max(1, Math.round(bounds.width * ratio))
       const pixelHeight = Math.max(1, Math.round(bounds.height * ratio))
-      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
-        canvas.width = pixelWidth
-        canvas.height = pixelHeight
+      for (const target of [canvas, transientCanvas]) {
+        if (target.width !== pixelWidth || target.height !== pixelHeight) {
+          target.width = pixelWidth
+          target.height = pixelHeight
+          presentedKeyRef.current = null
+          incrementalPenActiveRef.current = false
+        }
       }
 
       const store = storeRef.current
       const items = store?.items ?? []
       const drag = dragRef.current
       const draggedId = drag && items.some((a) => a.id === drag.id) ? drag.id : null
-
-      // Committed annotations (minus the dragged one) are cached in an
-      // offscreen layer and re-rendered only when the cache key changes.
       const layer = (layerRef.current ??= {
         canvas: document.createElement('canvas'),
         key: null
@@ -583,6 +645,9 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         ratio,
         draggedId
       }
+
+      // The expensive committed layer is rebuilt and copied only after an actual store/image/size
+      // change. Pointer moves paint solely on the transparent transient canvas above it.
       if (!sameLayerKey(layer.key, key)) {
         if (layer.canvas.width !== pixelWidth || layer.canvas.height !== pixelHeight) {
           layer.canvas.width = pixelWidth
@@ -597,42 +662,77 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
             if (annotation.id !== draggedId) drawAnnotation(layerContext, annotation)
           }
           layer.key = key
+          presentedKeyRef.current = null
         }
       }
+      if (!sameLayerKey(presentedKeyRef.current, key)) {
+        context.setTransform(1, 0, 0, 1, 0, 0)
+        context.clearRect(0, 0, pixelWidth, pixelHeight)
+        context.drawImage(layer.canvas, 0, 0)
+        presentedKeyRef.current = key
+      }
 
-      context.setTransform(1, 0, 0, 1, 0, 0)
-      context.clearRect(0, 0, pixelWidth, pixelHeight)
-      context.drawImage(layer.canvas, 0, 0)
-      context.setTransform(ratio, 0, 0, ratio, 0, 0)
+      const draft = draftRef.current
+      const incrementalBallpoint =
+        draft?.tool === 'pen' && (!draft.penType || draft.penType === 'ballpoint')
+      if (incrementalBallpoint && draft) {
+        if (!incrementalPenActiveRef.current) {
+          transient.setTransform(1, 0, 0, 1, 0, 0)
+          transient.clearRect(0, 0, pixelWidth, pixelHeight)
+          incrementalPenIndexRef.current = 0
+          incrementalPenActiveRef.current = true
+        }
+        const from = Math.max(0, incrementalPenIndexRef.current - 1)
+        const points = draft.points.slice(from)
+        if (points.length > 0) {
+          transient.setTransform(ratio, 0, 0, ratio, 0, 0)
+          drawAnnotation(transient, { ...draft, points })
+          incrementalPenIndexRef.current = draft.points.length
+        }
+        return
+      }
+
+      incrementalPenActiveRef.current = false
+      incrementalPenIndexRef.current = 0
+      transient.setTransform(1, 0, 0, 1, 0, 0)
+      transient.clearRect(0, 0, pixelWidth, pixelHeight)
+      transient.setTransform(ratio, 0, 0, ratio, 0, 0)
 
       for (const annotation of items) {
         const shown =
           draggedId !== null && drag && drag.id === annotation.id
             ? translateAnnotation(annotation, drag.dx, drag.dy)
             : annotation
-        if (annotation.id === draggedId) drawAnnotation(context, shown)
-        if (annotation.id === selectedId && tool === 'select') drawSelection(context, shown)
+        if (annotation.id === draggedId) drawAnnotation(transient, shown)
+        if (annotation.id === selectedId && tool === 'select') drawSelection(transient, shown)
       }
-      if (draftRef.current) drawAnnotation(context, draftRef.current)
+      if (draft) drawAnnotation(transient, draft)
 
       if (interactive && tool === 'spotlight') {
-        drawSpotlight(context, bounds.width, bounds.height, hoverRef.current)
+        drawSpotlight(transient, bounds.width, bounds.height, hoverRef.current)
       }
       if (interactive && tool === 'stamp' && hoverRef.current) {
-        context.save()
-        context.globalAlpha = 0.5
-        drawAnnotation(context, { tool: 'stamp', stamp, color, width, points: [hoverRef.current] })
-        context.restore()
+        transient.save()
+        transient.globalAlpha = 0.5
+        drawAnnotation(transient, {
+          tool: 'stamp',
+          stamp,
+          color,
+          width,
+          points: [hoverRef.current]
+        })
+        transient.restore()
       }
     }
 
     drawFrameRef.current = drawFrame
     const handleResize = (): void => {
+      presentedKeyRef.current = null
+      incrementalPenActiveRef.current = false
       scheduleDraw()
       scheduleCursor()
     }
     window.addEventListener('resize', handleResize)
-    // A display scale change does not always resize the window, so watch the pixel ratio too.
     let ratioQuery: MediaQueryList | undefined
     const watchRatio = (): void => {
       ratioQuery?.removeEventListener('change', handleRatio)
@@ -658,7 +758,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   useEffect(() => {
     logFirstUse(
       'ready',
-      `ready, ${window.innerWidth}x${window.innerHeight} at scale ${window.devicePixelRatio}`
+      `ready, ${window.innerWidth}x${window.innerHeight} at scale ${window.devicePixelRatio}; transient rAF layer and coalesced pen samples active`
     )
   }, [logFirstUse])
 
@@ -695,6 +795,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         }}
         onLostPointerCapture={handleLostPointerCapture}
       />
+      <canvas ref={transientCanvasRef} className="overlay-transient-layer" aria-hidden="true" />
       {textEditor && (
         <input
           ref={textInputRef}

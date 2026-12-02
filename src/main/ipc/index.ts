@@ -47,6 +47,8 @@ import {
   overlayCommandOutputSchema,
   overlayHistoryStateSchema,
   overlayReportHistoryOutputSchema,
+  overlayRenderStateSchema,
+  overlayReportRenderStateOutputSchema,
   overlaySaveScreenshotInputSchema,
   overlaySaveScreenshotOutputSchema,
   micCommandSchema,
@@ -127,6 +129,7 @@ import {
   forwardMicCommand,
   forwardMicState,
   forwardOverlayHistory,
+  reportOverlayRenderState,
   getPanelLayout,
   isRecordingOwnerSender,
   raiseAnnotationPanel,
@@ -741,6 +744,15 @@ export function registerIpc(): void {
     }
     const state = overlayHistoryStateSchema.parse(input)
     return overlayReportHistoryOutputSchema.parse(forwardOverlayHistory(state))
+  })
+
+  handleLogged(IPC_CHANNELS.overlayReportRenderState, (event, input: unknown) => {
+    validateSender(event)
+    if (!isAnnotationCanvasSender(event.sender.id)) {
+      throw new Error('Only the annotation canvas can report render state')
+    }
+    const state = overlayRenderStateSchema.parse(input)
+    return overlayReportRenderStateOutputSchema.parse(reportOverlayRenderState(state))
   })
 
   handleLogged(IPC_CHANNELS.overlaySaveScreenshot, async (event, input: unknown) => {

@@ -78,8 +78,15 @@ import {
 } from '../overlay/options'
 import { DEFAULT_PEN_TYPE } from '../overlay/penStyles'
 import { PenPreview } from './PenPreview'
-import { STAMP_ASSETS, type StampAsset } from '../assets/stamps'
-import { filterStampAssets, stampGroupOf, type StampGroup } from './stampSearch'
+import { STAMP_ASSETS } from '../assets/stamps'
+import {
+  addRecentStamp,
+  filterStampAssets,
+  recentFirst,
+  stampGroupOf,
+  type StampGroup
+} from './stampSearch'
+import { VirtualStampGrid } from './VirtualStampGrid'
 import { RoundMenu, type RoundSegmentItem } from './RoundMenu'
 import { useRoundCollapse } from './useRoundCollapse'
 import { shouldExpandForMessage } from './roundCollapse'
@@ -204,51 +211,63 @@ const STAMP_GROUPS: ReadonlyArray<{ key: StampGroup; label: string }> = [
   { key: 'annotation', label: 'Annotation' }
 ]
 
-const StampButton = memo(function StampButton(props: {
-  asset: StampAsset
-  pressed: boolean
-  onChoose: (id: string) => void
-}): React.JSX.Element {
-  const { asset, onChoose } = props
-  return (
-    <button
-      type="button"
-      className="tb-stamp"
-      aria-pressed={props.pressed}
-      aria-label={asset.name}
-      title={asset.name}
-      onClick={() => onChoose(asset.id)}
-    >
-      <img
-        src={asset.url}
-        alt=""
-        width={28}
-        height={28}
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-      />
-    </button>
-  )
-})
+const RECENT_STAMPS_KEY = 'premium-recording.recentStamps'
 
-/** Stamp tool options: the stamps drawn in code, plus the two searchable icon packs. */
+function loadRecentStamps(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(RECENT_STAMPS_KEY) ?? '[]')
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string').slice(0, 16)
+      : []
+  } catch {
+    return []
+  }
+}
+
+/** Stamp tool options: built-ins plus two lazy, searchable and virtualized SVG packs. */
 function StampPicker(props: {
   stamp: OverlayStamp
+  color: string
+  width: number
+  horizontal: boolean
   onChoose: (next: OverlayStamp) => void
 }): React.JSX.Element {
   const [group, setGroup] = useState<StampGroup>(() => stampGroupOf(props.stamp))
   const [query, setQuery] = useState('')
-  // A stable handler keeps the 500 memoized icon buttons from re-rendering on every panel update.
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [recent, setRecent] = useState(loadRecentStamps)
+  const searchRef = useRef<HTMLInputElement>(null)
   const chooseRef = useRef(props.onChoose)
   useEffect(() => {
     chooseRef.current = props.onChoose
   })
-  const choose = useCallback((id: string): void => chooseRef.current(id), [])
-  const items = useMemo(
-    () => (group === 'basic' ? [] : filterStampAssets(STAMP_ASSETS, group, query)),
-    [group, query]
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query), 150)
+    return () => clearTimeout(timer)
+  }, [query])
+  useEffect(
+    () => () => {
+      void window.api.shortcutsSuspend(false).catch(() => undefined)
+    },
+    []
   )
+
+  const choose = useCallback((id: string): void => {
+    setRecent((current) => {
+      const next = addRecentStamp(current, id)
+      try {
+        window.localStorage.setItem(RECENT_STAMPS_KEY, JSON.stringify(next))
+      } catch {
+        // Recent ordering is optional.
+      }
+      return next
+    })
+    chooseRef.current(id)
+  }, [])
+  const items = useMemo(() => {
+    if (group === 'basic') return []
+    return recentFirst(filterStampAssets(STAMP_ASSETS, group, debouncedQuery), recent)
+  }, [debouncedQuery, group, recent])
 
   return (
     <div className="tb-stamps">
@@ -259,7 +278,10 @@ function StampPicker(props: {
             type="button"
             className="tb-chip"
             aria-pressed={group === key}
-            onClick={() => setGroup(key)}
+            onClick={() => {
+              setGroup(key)
+              if (key !== 'basic') requestAnimationFrame(() => searchRef.current?.focus())
+            }}
           >
             {label}
           </button>
@@ -286,31 +308,57 @@ function StampPicker(props: {
         </div>
       ) : (
         <>
-          <input
-            type="search"
-            className="tb-stamps__search"
-            aria-label="Search stamps"
-            placeholder="Search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && query !== '') {
-                event.preventDefault()
-                setQuery('')
-              }
-            }}
-          />
-          <div className="tb-stamps__grid" role="group" aria-label="Stamp icons">
-            {items.map((asset) => (
-              <StampButton
-                key={asset.id}
-                asset={asset}
-                pressed={props.stamp === asset.id}
-                onChoose={choose}
-              />
-            ))}
-            {items.length === 0 && <p className="tb-hint">No match</p>}
+          <div className="tb-stamps__search-wrap">
+            <input
+              ref={searchRef}
+              type="search"
+              className="tb-stamps__search"
+              aria-label="Search stamps"
+              placeholder="Search name or category"
+              value={query}
+              onFocus={() => void window.api.shortcutsSuspend(true).catch(() => undefined)}
+              onBlur={() => void window.api.shortcutsSuspend(false).catch(() => undefined)}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (query !== '') setQuery('')
+                  else event.currentTarget.blur()
+                } else if (event.key === 'Enter' && items[0]) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  choose(items[0].id)
+                }
+              }}
+            />
+            {query !== '' && (
+              <button
+                type="button"
+                className="tb-stamps__clear"
+                aria-label="Clear stamp search"
+                title="Clear search"
+                onClick={() => {
+                  setQuery('')
+                  searchRef.current?.focus()
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
+          {items.length > 0 ? (
+            <VirtualStampGrid
+              assets={items}
+              selected={props.stamp}
+              color={props.color}
+              width={props.width}
+              horizontal={props.horizontal}
+              onChoose={choose}
+            />
+          ) : (
+            <p className="tb-hint tb-stamps__empty">No matching stamps</p>
+          )}
         </>
       )}
     </div>
@@ -473,16 +521,19 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
   }
 
   const chooseStamp = (next: OverlayStamp): void => {
+    if (next === stamp) return
     setStamp(next)
     send({ type: 'stamp', stamp: next })
   }
 
   const chooseColor = (next: string): void => {
+    if (next === color) return
     setColor(next)
     send({ type: 'color', color: next })
   }
 
   const chooseWidth = (next: number): void => {
+    if (next === width) return
     setWidth(next)
     send({ type: 'width', width: next })
   }
@@ -830,7 +881,15 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
       </>
     )
   } else if (tool === 'stamp') {
-    options = <StampPicker stamp={stamp} onChoose={chooseStamp} />
+    options = (
+      <StampPicker
+        stamp={stamp}
+        color={color}
+        width={width}
+        horizontal={!vertical && !round}
+        onChoose={chooseStamp}
+      />
+    )
   } else {
     const hints: Record<OverlayTool, string> = {
       mouse: `Mouse mode: use your desktop. Press ${showShortcut(shortcuts.toggleAnnotation)} or pick a tool to draw again.`,
