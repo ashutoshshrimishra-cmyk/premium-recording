@@ -237,6 +237,7 @@ function StampPicker(props: {
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [recent, setRecent] = useState(loadRecentStamps)
   const searchRef = useRef<HTMLInputElement>(null)
+  const shortcutsSuspendedRef = useRef(false)
   const chooseRef = useRef(props.onChoose)
   useEffect(() => {
     chooseRef.current = props.onChoose
@@ -245,11 +246,16 @@ function StampPicker(props: {
     const timer = setTimeout(() => setDebouncedQuery(query), 150)
     return () => clearTimeout(timer)
   }, [query])
+  const suspendSearchShortcuts = useCallback((suspended: boolean): void => {
+    if (shortcutsSuspendedRef.current === suspended) return
+    shortcutsSuspendedRef.current = suspended
+    void window.api.shortcutsSuspend(suspended).catch(() => undefined)
+  }, [])
   useEffect(
     () => () => {
-      void window.api.shortcutsSuspend(false).catch(() => undefined)
+      if (shortcutsSuspendedRef.current) suspendSearchShortcuts(false)
     },
-    []
+    [suspendSearchShortcuts]
   )
 
   const choose = useCallback((id: string): void => {
@@ -316,8 +322,8 @@ function StampPicker(props: {
               aria-label="Search stamps"
               placeholder="Search name or category"
               value={query}
-              onFocus={() => void window.api.shortcutsSuspend(true).catch(() => undefined)}
-              onBlur={() => void window.api.shortcutsSuspend(false).catch(() => undefined)}
+              onFocus={() => suspendSearchShortcuts(true)}
+              onBlur={() => suspendSearchShortcuts(false)}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') {
