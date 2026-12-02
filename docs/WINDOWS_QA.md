@@ -59,9 +59,12 @@ Automated tests cover pure logic only. Capture, installer, and playback behavior
 
 ## Installer
 
-| Check                           | Expected                                         | Result | Notes |
-| ------------------------------- | ------------------------------------------------ | ------ | ----- |
-| Fresh install                   | Per-user install, shortcut created, app launches |        |       |
-| SmartScreen warning             | Appears (installer is unsigned), can proceed     |        |       |
-| Upgrade over a previous version | Settings and recent recordings kept              |        |       |
-| Uninstall                       | App and shortcuts removed                        |        |       |
+| Check                                         | Expected                                                                                                                                    | Result | Notes |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ----- |
+| Fresh install                                 | Per-user install, shortcut created, app launches                                                                                            |        |       |
+| SmartScreen warning                           | Appears (installer is unsigned), can proceed                                                                                                |        |       |
+| Upgrade over a previous version               | Settings and recent recordings kept                                                                                                         |        |       |
+| Upgrade from the old one-click                | Same folder (`%LOCALAPPDATA%\Programs\premium-recording`), no "who for" page, no nested folder, one shortcut each on Desktop and Start menu |        |       |
+| Upgrade with the app running                  | Installer asks to close it; the new version shows in Settings and in `premium-recording.log` (`Startup v...`)                               |        |       |
+| Launch the new version while an old copy runs | The old window comes to the front; the log has a `did not start` line                                                                       |        |       |
+| Uninstall                                     | App and shortcuts removed                                                                                                                   |        |       |
