@@ -922,7 +922,9 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     return (
       <div
         className={`tb-root tb-root--round${roundSide === 'left' ? ' tb-root--round-left' : ''}${
-          roundCollapse.phase === 'collapsed' ? ' tb-root--dot' : ''
+          roundCollapse.phase === 'collapsed' || roundCollapse.phase === 'expanding'
+            ? ' tb-root--dot'
+            : ''
         }`}
         style={{ gap: ROUND_POPOVER_GAP }}
       >

@@ -697,7 +697,11 @@ html.toolbar-view #root {
   flex-direction: row-reverse;
 }
 
-/* The collapsed window is the dot; the 288px menu is centered in it and clipped by the window. */
+/*
+ * The collapsed window is the dot; the 288px menu is centered in it and clipped by the window.
+ * Also while expanding: the window is still the dot until the main process has grown it, and the
+ * dot must stay visible until then. Once the window is 288px, centering the menu changes nothing.
+ */
 .tb-root--dot {
   align-items: center;
   justify-content: center;
