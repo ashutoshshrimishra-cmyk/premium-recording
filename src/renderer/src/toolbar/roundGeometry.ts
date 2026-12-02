@@ -1,3 +1,5 @@
+import { arcPath } from './roundCollapse'
+
 /**
  * Geometry of the round (radial) panel: wedge segments in a ring around a center hub.
  * Segment 0 is centered at the top and the segments go clockwise. Pure, so it is unit tested.
@@ -86,6 +88,27 @@ export function wedgePath(index: number, ring: RingGeometry, gap = 0.02): string
   ].join(' ')
 }
 
+/**
+ * Thin arc on the outer edge of a segment (inset by `inset`), marking the active tool. `margin`
+ * is the angle (radians) left free at each end of the segment.
+ */
+export function activeArcPath(
+  index: number,
+  ring: RingGeometry,
+  margin = 0.1,
+  inset = 1.5
+): string {
+  const step = (Math.PI * 2) / ring.count
+  const mid = segmentMidAngle(index, ring.count)
+  return arcPath(
+    ring.cx,
+    ring.cy,
+    ring.outer - inset,
+    mid - step / 2 + margin,
+    mid + step / 2 - margin
+  )
+}
+
 export interface HubRect {
   x: number
   y: number
@@ -100,18 +123,27 @@ export interface HubRect {
  */
 export function hubDragRect(hubRadius: number): HubRect {
   const r = hubRadius - 4
-  const top = -r * 0.62
-  const bottom = r * 0.2
+  const top = -r * 0.8
+  const bottom = -r * 0.36
   // The top corners are the farthest from the center, so they decide the width.
   const halfWidth = Math.sqrt(r * r - top * top)
+  return { x: -halfWidth, y: top, width: halfWidth * 2, height: bottom - top }
+}
+
+/** Collapse button in the middle of the hub, between the drag handle and the options button. */
+export function hubCollapseRect(hubRadius: number): HubRect {
+  const r = hubRadius - 4
+  const top = -r * 0.36 + 2
+  const bottom = r * 0.42 - 2
+  const halfWidth = Math.min(30, Math.sqrt(r * r - Math.max(Math.abs(top), Math.abs(bottom)) ** 2))
   return { x: -halfWidth, y: top, width: halfWidth * 2, height: bottom - top }
 }
 
 /** Options button below the drag handle, relative to the hub center. */
 export function hubButtonRect(hubRadius: number): HubRect {
   const r = hubRadius - 4
-  const top = r * 0.2 + 4
-  const height = Math.min(22, r * 0.55)
+  const top = r * 0.42
+  const height = Math.min(20, r * 0.4)
   const bottom = top + height
   const halfWidth = Math.min(22, Math.sqrt(r * r - bottom * bottom))
   return { x: -halfWidth, y: top, width: halfWidth * 2, height }

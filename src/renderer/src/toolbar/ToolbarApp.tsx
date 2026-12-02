@@ -49,6 +49,7 @@ import type {
   OverlayStamp,
   OverlayTool,
   PanelDock,
+  PanelLayout,
   PanelRoundSide
 } from '../../../shared/ipc-schemas'
 import { showShortcut } from '../app/platform'
@@ -72,6 +73,7 @@ import {
 import { DEFAULT_PEN_TYPE } from '../overlay/penStyles'
 import { PenPreview } from './PenPreview'
 import { RoundMenu, type RoundSegmentItem } from './RoundMenu'
+import { useRoundCollapse } from './useRoundCollapse'
 import { ROUND_POPOVER_GAP, ROUND_POPOVER_WIDTH, ROUND_SIZE } from '../../../shared/roundPanel'
 import type { RoundSegment } from './roundGeometry'
 
@@ -144,7 +146,9 @@ const ROUND_ICON = 20
 /** A lucide icon centered at (x, y) inside the round panel SVG. */
 function ringIcon(Icon: LucideIcon): (x: number, y: number) => React.JSX.Element {
   return function renderRingIcon(x: number, y: number): React.JSX.Element {
-    return <Icon size={ROUND_ICON} x={x - ROUND_ICON / 2} y={y - ROUND_ICON / 2} />
+    return (
+      <Icon size={ROUND_ICON} strokeWidth={1.5} x={x - ROUND_ICON / 2} y={y - ROUND_ICON / 2} />
+    )
   }
 }
 
@@ -226,6 +230,11 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
   const [roundSide, setRoundSide] = useState<PanelRoundSide>('right')
   /** Round layout: whether the options popover next to the circle is open. */
   const [roundOpen, setRoundOpen] = useState(true)
+  const applyLayout = useCallback((layout: PanelLayout): void => {
+    setExpanded(layout.expanded)
+    setRoundSide(layout.roundSide)
+  }, [])
+  const roundCollapse = useRoundCollapse(applyLayout)
   const [mic, setMic] = useState<MicState>(INITIAL_MIC)
   const [cursorEffect, setCursorEffect] = useState<CursorEffectSettings>(loadCursorEffect)
   const [shortcuts, setShortcuts] = useState(DEFAULT_SHORTCUTS)
@@ -609,7 +618,11 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
   // Horizontal docks get an extra row with the pen controls while Draw is selected.
   const penRow = !vertical && panel === 'tool' && tool === 'draw'
   // The round panel opens its popover on demand (hub button, tools with options, messages).
-  const wantExpanded = round ? roundOpen || message !== '' : vertical ? needsOptions : penRow
+  const wantExpanded = round
+    ? roundCollapse.phase === 'expanded' && (roundOpen || message !== '')
+    : vertical
+      ? needsOptions
+      : penRow
 
   useEffect(() => {
     if (wantExpanded === expanded) return
@@ -882,7 +895,9 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     }
     return (
       <div
-        className={`tb-root tb-root--round${roundSide === 'left' ? ' tb-root--round-left' : ''}`}
+        className={`tb-root tb-root--round${roundSide === 'left' ? ' tb-root--round-left' : ''}${
+          roundCollapse.phase === 'collapsed' ? ' tb-root--dot' : ''
+        }`}
         style={{ gap: ROUND_POPOVER_GAP }}
       >
         <RoundMenu
@@ -890,8 +905,15 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
           onActivate={activateRound}
           optionsOpen={roundOpen}
           onToggleOptions={() => setRoundOpen((current) => !current)}
+          phase={roundCollapse.phase}
+          progress={roundCollapse.progress}
+          onToggleCollapse={() => {
+            // The popover closes with the menu.
+            if (roundCollapse.phase === 'expanded') setRoundOpen(false)
+            roundCollapse.toggle()
+          }}
         />
-        {expanded && (
+        {expanded && roundCollapse.phase === 'expanded' && (
           <div className="tb-round-pop" style={{ width: ROUND_POPOVER_WIDTH, height: ROUND_SIZE }}>
             {dockButtons}
             <div className="tb-options tb-options--side">{options}</div>

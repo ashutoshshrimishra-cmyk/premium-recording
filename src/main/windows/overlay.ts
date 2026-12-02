@@ -78,6 +78,8 @@ let screenshotDir: string | undefined
 let interactive = true
 let panelDock: PanelDock = DEFAULT_DOCK
 let panelExpanded = false
+/** Round layout: the panel is shrunk to a dot. The popover is closed while it is. */
+let panelCollapsed = false
 /** Side of the round panel's options popover. Only meaningful while panelDock is 'round'. */
 let panelRoundSide: RoundSide = 'right'
 /** True after a window shape was set, so leaving the round layout restores the rectangle. */
@@ -290,7 +292,8 @@ function restorePanelBounds(display: Display, dock: PanelDock): Rect {
  * that opened to the left does not shift the circle on the next start.
  */
 function panelAnchor(bounds: Rect): { x: number; y: number } {
-  if (panelDock === 'round') return roundCircleOrigin(bounds, panelRoundSide, panelExpanded)
+  if (panelDock === 'round')
+    return roundCircleOrigin(bounds, panelRoundSide, panelExpanded, panelCollapsed)
   // The panel reopens collapsed, so the collapsed corner is saved (see collapsedPanelOrigin).
   return collapsedPanelOrigin(bounds, panelDock)
 }
@@ -321,18 +324,20 @@ function roundPanelBounds(
   current: Rect,
   expanded: boolean,
   fromLayout: PanelDock,
-  keepSide = false
+  keepSide = false,
+  collapsed = panelCollapsed
 ): Rect {
   const circle =
     fromLayout === 'round'
-      ? roundCircleOrigin(current, panelRoundSide, panelExpanded)
+      ? roundCircleOrigin(current, panelRoundSide, panelExpanded, panelCollapsed)
       : roundOriginFromCenter(current)
   const display = screen.getDisplayMatching(current)
   const { bounds, side } = roundBounds(
     circle,
-    expanded,
+    expanded && !collapsed,
     display.workArea,
-    keepSide && expanded ? panelRoundSide : undefined
+    keepSide && expanded && !collapsed ? panelRoundSide : undefined,
+    collapsed
   )
   panelRoundSide = side
   return bounds
@@ -355,6 +360,7 @@ function savePanelPrefsSoon(): void {
 async function openToolbarWindow(display: Display): Promise<void> {
   panelDock = parseStoredDock(getPanelStore().get('dock'))
   panelExpanded = false
+  panelCollapsed = false
   panelRoundSide = 'right'
   panelShaped = false
   const bounds = restorePanelBounds(display, panelDock)
@@ -410,21 +416,32 @@ export function raiseAnnotationPanel(): void {
 }
 
 export function getPanelLayout(): PanelLayout {
-  return { dock: panelDock, expanded: panelExpanded, roundSide: panelRoundSide }
+  return {
+    dock: panelDock,
+    expanded: panelExpanded,
+    roundSide: panelRoundSide,
+    collapsed: panelCollapsed
+  }
 }
 
 /** Docks the panel to another edge and/or grows it for the options sections. */
-export function setPanelLayout(request: { dock?: PanelDock; expanded?: boolean }): PanelLayout {
+export function setPanelLayout(request: {
+  dock?: PanelDock
+  expanded?: boolean
+  collapsed?: boolean
+}): PanelLayout {
   const win = toolbarWindow
   if (!isAlive(win)) throw new Error('The annotation panel is not running')
   const nextDock = request.dock ?? panelDock
-  const nextExpanded = request.expanded ?? panelExpanded
+  // Only the round panel can be a dot, and the dot has no popover.
+  const nextCollapsed = nextDock === 'round' && (request.collapsed ?? panelCollapsed)
+  const nextExpanded = (request.expanded ?? panelExpanded) && !nextCollapsed
   const current = win.getBounds()
   const display = screen.getDisplayMatching(current)
   let next: Rect
   if (nextDock === 'round') {
     // Switching to round centers the circle on the old panel; it stays inside the work area.
-    next = roundPanelBounds(current, nextExpanded, panelDock)
+    next = roundPanelBounds(current, nextExpanded, panelDock, false, nextCollapsed)
   } else if (nextDock !== panelDock) {
     const size = panelSize(nextDock, nextExpanded, display.workArea)
     next = dockBounds(display.workArea, nextDock, size)
@@ -439,6 +456,7 @@ export function setPanelLayout(request: { dock?: PanelDock; expanded?: boolean }
   }
   panelDock = nextDock
   panelExpanded = nextExpanded
+  panelCollapsed = nextCollapsed
   if (nextDock !== 'round') panelRoundSide = 'right'
   win.setBounds(next)
   applyPanelShape(win, next)

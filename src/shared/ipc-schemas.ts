@@ -293,12 +293,15 @@ export const panelRoundSideSchema = z.enum(['left', 'right'])
 export const panelLayoutSchema = z.object({
   dock: panelDockSchema,
   expanded: z.boolean(),
-  roundSide: panelRoundSideSchema.default('right')
+  roundSide: panelRoundSideSchema.default('right'),
+  /** Round layout: the panel is shrunk to a dot. */
+  collapsed: z.boolean().default(false)
 })
 export const panelGetLayoutInputSchema = z.void()
 export const panelSetLayoutInputSchema = z.object({
   dock: panelDockSchema.optional(),
-  expanded: z.boolean().optional()
+  expanded: z.boolean().optional(),
+  collapsed: z.boolean().optional()
 })
 
 export const diagnosticsLogInputSchema = z.object({ line: z.string().max(2000) })

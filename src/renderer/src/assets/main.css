@@ -561,9 +561,25 @@ html.toolbar-view #root {
   flex-direction: row-reverse;
 }
 
-.tb-round {
+/* The collapsed window is the dot; the 288px menu is centered in it and clipped by the window. */
+.tb-root--dot {
+  align-items: center;
+  justify-content: center;
+}
+
+.tb-round-wrap {
   position: relative;
   flex: none;
+}
+
+.tb-round {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+}
+
+.tb-round:not([data-resting]) {
+  pointer-events: none;
 }
 
 .tb-round__ring {
@@ -571,76 +587,105 @@ html.toolbar-view #root {
 }
 
 .tb-round__bg {
-  fill: #1b1c20;
+  fill: #121316;
+}
+
+.tb-round__rim {
+  fill: none;
+  stroke: #2b2d34;
+  stroke-width: 1;
 }
 
 .tb-round__seg {
   cursor: pointer;
-  fill: #24262c;
+  fill: transparent;
   outline: none;
-  stroke: #1b1c20;
-  stroke-width: 1;
+  transition: fill 0.12s ease;
 }
 
-.tb-round__seg:hover {
-  fill: #2e3037;
-}
-
-.tb-round__seg[aria-pressed='true'] {
-  fill: #3a3f63;
+.tb-round__seg:hover,
+.tb-round__seg:focus-visible {
+  fill: rgba(255, 255, 255, 0.07);
 }
 
 .tb-round__seg[aria-disabled='true'] {
   cursor: default;
-  fill: #202227;
 }
 
-.tb-round__seg--danger,
-.tb-round__seg--danger[aria-disabled='true'] {
-  fill: #e5334f;
+.tb-round__seg[aria-disabled='true']:hover {
+  fill: transparent;
 }
 
-.tb-round__seg--danger:hover {
-  fill: #ff4766;
-}
-
-.tb-round__seg:focus-visible {
-  stroke: #7c8cff;
-  stroke-width: 2;
-}
-
-.tb-round__icon {
-  color: #e6e7eb;
+.tb-round__arc {
+  fill: none;
+  stroke: #4da3ff;
+  stroke-linecap: round;
+  stroke-width: 3;
   pointer-events: none;
 }
 
-.tb-round__icon text {
-  fill: currentColor;
-  font-size: 9.5px;
+.tb-round__icon {
+  color: #f1f2f5;
+  fill: none;
+  pointer-events: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.tb-round__icon--danger {
+  color: #ff6b81;
 }
 
 .tb-round__icon[data-disabled] {
-  color: #5d606a;
+  color: #50535c;
 }
 
 .tb-round__hub {
-  fill: #15161a;
-  stroke: #343741;
+  fill: #0a0b0d;
+  stroke: #25272d;
+}
+
+.tb-round__label {
+  fill: #f1f2f5;
+  font-size: 11px;
+  font-weight: 500;
+  pointer-events: none;
 }
 
 .tb-round__drag {
   position: absolute;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
   border-radius: 8px;
-  color: #9b9da6;
-  font-size: 10px;
-  font-weight: 600;
+  color: #6f727c;
   -webkit-app-region: drag;
   cursor: grab;
+}
+
+.tb-round__collapse {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.tb-round__collapse:hover .tb-round__collapse-dot {
+  background: #4da3ff;
+}
+
+.tb-round__collapse-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #8a8d98;
+  transition: background 0.12s ease;
 }
 
 .tb-round__options {
@@ -650,15 +695,58 @@ html.toolbar-view #root {
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 6px;
-  background: #2a2c33;
-  color: #d7d9e0;
+  border-radius: 8px;
+  background: transparent;
+  color: #8a8d98;
   -webkit-app-region: no-drag;
 }
 
+.tb-round__options:hover {
+  color: #f1f2f5;
+}
+
 .tb-round__options[aria-pressed='true'] {
-  background: #343744;
-  color: #fff;
+  color: #4da3ff;
+}
+
+/* The dot the menu shrinks to: dragged by its edge, opened by tapping the middle. */
+.tb-round__dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  width: 56px;
+  height: 56px;
+  align-items: center;
+  justify-content: center;
+  margin: -28px 0 0 -28px;
+  pointer-events: none;
+}
+
+.tb-round__dot[data-active] {
+  pointer-events: auto;
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+
+.tb-round__dot-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid #4da3ff;
+  border-radius: 50%;
+  background: radial-gradient(circle, #4da3ff 0 4px, #0a0b0d 5px);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.tb-round__dot-button:hover {
+  border-color: #8cc3ff;
+}
+
+.tb-round__dot-button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 
 .tb-round-pop {

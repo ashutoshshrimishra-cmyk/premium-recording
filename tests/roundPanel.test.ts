@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   ROUND_SEGMENTS,
   angleFromTop,
+  activeArcPath,
   hubButtonRect,
+  hubCollapseRect,
   hubDragRect,
   rectInsideCircle,
   segmentAt,
@@ -11,6 +13,17 @@ import {
   wedgePath,
   type RingGeometry
 } from '../src/renderer/src/toolbar/roundGeometry'
+import {
+  ROUND_COLLAPSE_MS,
+  ROUND_SPIN_DEGREES,
+  animationFraction,
+  arcPath,
+  collapseFrame,
+  collapseProgress,
+  easeInOutCubic,
+  isRoundAnimating,
+  nextRoundPhase
+} from '../src/renderer/src/toolbar/roundCollapse'
 import {
   DEFAULT_PANEL_DOCK,
   ROUND_POPOVER_EXTRA,
@@ -25,6 +38,8 @@ import {
   type Rect
 } from '../src/main/windows/panelLayout'
 import {
+  ROUND_DOT_SIZE,
+  ROUND_DOT_WINDOW,
   ROUND_EDGE_INSET,
   ROUND_HUB_RADIUS,
   ROUND_POPOVER_GAP,
@@ -250,5 +265,130 @@ describe('round layout schema', () => {
       panelLayoutSchema.safeParse({ dock: 'round', expanded: true, roundSide: 'top' }).success
     ).toBe(false)
     expect(panelLayoutSchema.parse({ dock: 'left', expanded: false }).roundSide).toBe('right')
+  })
+})
+
+describe('round panel hub and active arc', () => {
+  it('keeps the collapse button inside the hub between the handle and the options button', () => {
+    const drag = hubDragRect(ROUND_HUB_RADIUS)
+    const collapse = hubCollapseRect(ROUND_HUB_RADIUS)
+    const button = hubButtonRect(ROUND_HUB_RADIUS)
+    expect(rectInsideCircle(collapse, ROUND_HUB_RADIUS)).toBe(true)
+    expect(drag.y + drag.height).toBeLessThanOrEqual(collapse.y)
+    expect(collapse.y + collapse.height).toBeLessThanOrEqual(button.y)
+    expect(collapse.width).toBeGreaterThan(30)
+  })
+
+  it('draws the active arc on the outer edge of its segment only', () => {
+    const ring: RingGeometry = { cx: 144, cy: 144, inner: 60, outer: 140, count: 13 }
+    const path = activeArcPath(0, ring)
+    expect(path.startsWith('M ')).toBe(true)
+    expect(path.match(/A /g)).toHaveLength(1)
+    expect(path).not.toContain('Z')
+    // Starts left of the top and ends right of it, at the edge radius.
+    const [, sx, sy, , rx] = path.split(' ')
+    expect(Number(sx)).toBeLessThan(144)
+    expect(Number(sy)).toBeLessThan(20)
+    expect(Number(rx)).toBeCloseTo(138.5, 1)
+  })
+
+  it('limits a full-turn arc to a valid path', () => {
+    const path = arcPath(0, 0, 10, 0, Math.PI * 4)
+    expect(path).toContain(' 1 1 ')
+  })
+})
+
+describe('round panel collapse', () => {
+  it('moves between expanded and collapsed through the animations', () => {
+    expect(nextRoundPhase('expanded', 'toggle')).toBe('collapsing')
+    expect(nextRoundPhase('collapsing', 'animationDone')).toBe('collapsed')
+    expect(nextRoundPhase('collapsed', 'toggle')).toBe('expanding')
+    expect(nextRoundPhase('expanding', 'animationDone')).toBe('expanded')
+  })
+
+  it('ignores taps while an animation runs and stray completions', () => {
+    expect(nextRoundPhase('collapsing', 'toggle')).toBe('collapsing')
+    expect(nextRoundPhase('expanding', 'toggle')).toBe('expanding')
+    expect(nextRoundPhase('expanded', 'animationDone')).toBe('expanded')
+    expect(nextRoundPhase('collapsed', 'animationDone')).toBe('collapsed')
+    expect(isRoundAnimating('collapsing')).toBe(true)
+    expect(isRoundAnimating('collapsed')).toBe(false)
+  })
+
+  it('eases from 0 to 1 and is symmetric', () => {
+    expect(easeInOutCubic(0)).toBe(0)
+    expect(easeInOutCubic(1)).toBe(1)
+    expect(easeInOutCubic(0.5)).toBeCloseTo(0.5)
+    expect(easeInOutCubic(0.25) + easeInOutCubic(0.75)).toBeCloseTo(1)
+    expect(easeInOutCubic(-1)).toBe(0)
+    expect(easeInOutCubic(2)).toBe(1)
+  })
+
+  it('computes the animation fraction and finishes at once without motion', () => {
+    expect(animationFraction(0, ROUND_COLLAPSE_MS)).toBe(0)
+    expect(animationFraction(ROUND_COLLAPSE_MS / 2, ROUND_COLLAPSE_MS)).toBe(0.5)
+    expect(animationFraction(ROUND_COLLAPSE_MS * 3, ROUND_COLLAPSE_MS)).toBe(1)
+    expect(animationFraction(10, 0)).toBe(1)
+  })
+
+  it('runs the progress forwards when collapsing and backwards when expanding', () => {
+    expect(collapseProgress('collapsing', 0)).toBe(0)
+    expect(collapseProgress('collapsing', 1)).toBe(1)
+    expect(collapseProgress('expanding', 0)).toBe(1)
+    expect(collapseProgress('expanding', 1)).toBe(0)
+    expect(collapseProgress('collapsed', 0.3)).toBe(1)
+    expect(collapseProgress('expanded', 0.3)).toBe(0)
+  })
+
+  it('turns more than a full circle and ends as the dot', () => {
+    expect(ROUND_SPIN_DEGREES).toBeGreaterThan(360)
+    const open = collapseFrame(0)
+    expect(open).toEqual({ rotation: 0, scale: 1, contentOpacity: 1, dotOpacity: 0 })
+    const dot = collapseFrame(1)
+    expect(dot.rotation).toBe(ROUND_SPIN_DEGREES)
+    expect(dot.scale * ROUND_SIZE).toBeCloseTo(ROUND_DOT_SIZE)
+    expect(dot.contentOpacity).toBe(0)
+    expect(dot.dotOpacity).toBe(1)
+    expect(collapseFrame(0.5).scale).toBeLessThan(1)
+    expect(collapseFrame(7).scale).toBe(dot.scale)
+  })
+})
+
+describe('collapsed round panel window', () => {
+  const work: Rect = { x: 0, y: 0, width: 1366, height: 728 }
+
+  it('is the dot window centered on the circle center', () => {
+    const { bounds } = roundBounds({ x: 100, y: 200 }, true, work, undefined, true)
+    expect(bounds.width).toBe(ROUND_DOT_WINDOW)
+    expect(bounds.height).toBe(ROUND_DOT_WINDOW)
+    expect(bounds.x + bounds.width / 2).toBe(100 + ROUND_SIZE / 2)
+    expect(bounds.y + bounds.height / 2).toBe(200 + ROUND_SIZE / 2)
+  })
+
+  it('gives the same circle origin back so the saved position does not drift', () => {
+    const circle = { x: 120, y: 90 }
+    const { bounds, side } = roundBounds(circle, false, work, undefined, true)
+    expect(roundCircleOrigin(bounds, side, false, true)).toEqual(circle)
+  })
+
+  it('expands around the dot without moving the circle center', () => {
+    const circle = { x: 300, y: 150 }
+    const dot = roundBounds(circle, false, work, undefined, true).bounds
+    const back = roundBounds(roundCircleOrigin(dot, 'right', false, true), false, work).bounds
+    expect(back).toEqual({ x: 300, y: 150, width: ROUND_SIZE, height: ROUND_SIZE })
+  })
+
+  it('keeps the dot inside the work area', () => {
+    const { bounds } = roundBounds({ x: -500, y: 5000 }, false, work, undefined, true)
+    expect(bounds.x).toBe(0)
+    expect(bounds.y).toBe(work.height - ROUND_DOT_WINDOW)
+  })
+
+  it('is clipped to a circle of the dot window size', () => {
+    const rects = roundShapeRects('right', false, ROUND_DOT_WINDOW)
+    expect(rects).toEqual(circleShapeRects(ROUND_DOT_WINDOW))
+    expect(Math.max(...rects.map((rect) => rect.x + rect.width))).toBeLessThanOrEqual(
+      ROUND_DOT_WINDOW
+    )
   })
 })

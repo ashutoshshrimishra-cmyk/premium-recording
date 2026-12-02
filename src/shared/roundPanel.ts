@@ -10,3 +10,7 @@ export const ROUND_POPOVER_GAP = 8
 export const ROUND_HUB_RADIUS = 56
 /** Space between the outer segment edge and the window edge. */
 export const ROUND_EDGE_INSET = 4
+/** Diameter of the dot the round panel shrinks to. */
+export const ROUND_DOT_SIZE = 52
+/** The collapsed round panel window is this square around the dot. */
+export const ROUND_DOT_WINDOW = 56

@@ -1,4 +1,9 @@
-import { ROUND_POPOVER_GAP, ROUND_POPOVER_WIDTH, ROUND_SIZE } from '../../shared/roundPanel'
+import {
+  ROUND_DOT_WINDOW,
+  ROUND_POPOVER_GAP,
+  ROUND_POPOVER_WIDTH,
+  ROUND_SIZE
+} from '../../shared/roundPanel'
 
 export type PanelDock = 'right' | 'left' | 'top' | 'bottom' | 'round'
 export type RoundSide = 'left' | 'right'
@@ -191,12 +196,17 @@ export function collapsedPanelOrigin(bounds: Rect, dock: PanelDock): { x: number
 /** Extra width of the round panel while its options popover is open. */
 export const ROUND_POPOVER_EXTRA = ROUND_POPOVER_GAP + ROUND_POPOVER_WIDTH
 
-/** Top-left corner of the circle inside the round panel window bounds. */
+/**
+ * Top-left corner of the circle inside the round panel window bounds. A collapsed panel is a
+ * small window around the dot, which sits where the center of the circle is.
+ */
 export function roundCircleOrigin(
   bounds: Rect,
   side: RoundSide,
-  expanded: boolean
+  expanded: boolean,
+  collapsed = false
 ): { x: number; y: number } {
+  if (collapsed) return roundOriginFromCenter(bounds)
   return {
     x: expanded && side === 'left' ? bounds.x + ROUND_POPOVER_EXTRA : bounds.x,
     y: bounds.y
@@ -216,15 +226,30 @@ export function roundOriginFromCenter(bounds: Rect): { x: number; y: number } {
  * work area. An open popover goes to the right of the circle when it fits, otherwise to the left,
  * so the circle does not move when the popover opens or closes. `keepSide` forces the popover side
  * (used when only re-fitting to a changed display, because the panel renderer draws its layout for
- * the side it was last told and would otherwise not match the window shape).
+ * the side it was last told and would otherwise not match the window shape). A collapsed panel is
+ * the dot window centered on the circle's center, without the popover.
  */
 export function roundBounds(
   circle: { x: number; y: number },
   expanded: boolean,
   workArea: Rect,
-  keepSide?: RoundSide
+  keepSide?: RoundSide,
+  collapsed = false
 ): { bounds: Rect; side: RoundSide } {
   const size = Math.min(ROUND_SIZE, workArea.width, workArea.height)
+  if (collapsed) {
+    const dot = Math.min(ROUND_DOT_WINDOW, workArea.width, workArea.height)
+    const offset = (size - dot) / 2
+    return {
+      bounds: {
+        x: clamp(circle.x + offset, workArea.x, workArea.x + workArea.width - dot),
+        y: clamp(circle.y + offset, workArea.y, workArea.y + workArea.height - dot),
+        width: dot,
+        height: dot
+      },
+      side: keepSide ?? 'right'
+    }
+  }
   const cx = clamp(circle.x, workArea.x, workArea.x + workArea.width - size)
   const cy = clamp(circle.y, workArea.y, workArea.y + workArea.height - size)
   if (!expanded) return { bounds: { x: cx, y: cy, width: size, height: size }, side: 'right' }
