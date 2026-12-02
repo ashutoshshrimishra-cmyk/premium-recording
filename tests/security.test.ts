@@ -73,7 +73,8 @@ describe('trusted renderer URL', () => {
       'C:\\Users\\Ravi Kumar\\AppData\\Local\\Programs\\premium-recording',
       'D:\\Apps\\Premium Recording (x86)',
       'E:\\सॉफ़्टवेयर\\Prämie Recording',
-      'D:\\Tools #1\\Premium Recording'
+      'D:\\Tools #1\\Premium Recording',
+      'C:\\Users\\WINDOWS 1O LTSE\\AppData\\Local\\Programs\\premium-recording'
     ]
 
     it.each(folders)('accepts the renderer installed in %s', (installDir) => {
@@ -89,6 +90,19 @@ describe('trusted renderer URL', () => {
       expect(isTrustedRendererUrl(frameUrl(`${installDir}\\evil`), app)).toBe(false)
       expect(isTrustedRendererUrl(frameUrl('F:\\Premium Recording'), app)).toBe(false)
     })
+  })
+
+  it('accepts the canvas and panel URLs when the main bundle path still contains ..', () => {
+    // main/ipc builds the path as join(__dirname, '../renderer/index.html'), from out/main.
+    const installDir = 'C:\\Users\\WINDOWS 1O LTSE\\AppData\\Local\\Programs\\premium-recording'
+    const app = {
+      indexHtmlPath: `${installDir}\\resources\\app.asar\\out\\main\\..\\renderer\\index.html`,
+      platform: 'win32' as const
+    }
+    const base = `file:///C:/Users/WINDOWS%201O%20LTSE/AppData/Local/Programs/premium-recording/resources/app.asar/out/renderer/index.html`
+    for (const query of ['', '?view=overlay', '?view=toolbar']) {
+      expect(isTrustedRendererUrl(base + query, app), query).toBe(true)
+    }
   })
 
   it('allows the dev server origin only when configured', () => {

@@ -79,6 +79,8 @@ let recordingOwner: WebContents | undefined
 let overlayDisplay: Display | undefined
 let screenshotDir: string | undefined
 let interactive = true
+/** True after a command was dropped because the canvas is missing, so that is logged once per session. */
+let droppedCommandLogged = false
 let panelDock: PanelDock = DEFAULT_DOCK
 let panelExpanded = false
 /** Round layout: the panel is shrunk to a dot. The popover is closed while it is. */
@@ -176,6 +178,24 @@ function keepToolbarOnTop(): void {
 }
 
 /**
+ * Page errors and warnings of the annotation windows go to the log. Without this a script error in
+ * the canvas or panel (which would stop drawing) leaves no trace outside the dev tools.
+ */
+function logRendererConsole(win: BrowserWindow, view: 'overlay' | 'toolbar'): void {
+  win.webContents.on('console-message', (event) => {
+    if (event.level !== 'error' && event.level !== 'warning') return
+    const source = event.sourceId.split(/[\\/]/).pop() ?? ''
+    log(
+      event.level === 'error' ? 'error' : 'warn',
+      `[${view}] ${event.message.slice(0, 300)} (${source}:${event.lineNumber})`
+    )
+  })
+  win.webContents.on('render-process-gone', (_event, details) => {
+    log('error', `The ${view} renderer process ended (${details.reason})`)
+  })
+}
+
+/**
  * Loads a renderer view. Rejects when the load fails, the renderer process dies or nothing
  * finished within the timeout, and logs every failure.
  */
@@ -266,6 +286,7 @@ async function openCanvasWindow(display: Display): Promise<void> {
     webPreferences: sharedWebPreferences()
   })
   canvasWindow = win
+  logRendererConsole(win, 'overlay')
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   win.on('closed', () => {
@@ -280,6 +301,11 @@ async function openCanvasWindow(display: Display): Promise<void> {
   await loadView(win, 'overlay')
   if (win.isDestroyed()) throw new Error('Annotation canvas closed before it was ready')
   win.show()
+  const { x, y, width, height } = win.getBounds()
+  log(
+    'info',
+    `Annotation canvas shown at ${x},${y} ${width}x${height} (display scale ${display.scaleFactor}), drawing ${interactive ? 'on' : 'off'}`
+  )
 }
 
 function restorePanelBounds(display: Display, dock: PanelDock): Rect {
@@ -387,6 +413,7 @@ async function openToolbarWindow(display: Display): Promise<void> {
     webPreferences: sharedWebPreferences()
   })
   toolbarWindow = win
+  logRendererConsole(win, 'toolbar')
   registerThemedWindow(win, 'panel')
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
@@ -500,6 +527,7 @@ export async function openAnnotationOverlay(
   overlayDisplay = display
   screenshotDir = saveDir
   interactive = true
+  droppedCommandLogged = false
   const errors: string[] = []
 
   try {
@@ -538,6 +566,9 @@ export async function openAnnotationOverlay(
 export function setAnnotationInteractive(nextInteractive: boolean): boolean {
   const win = canvasWindow
   if (!isAlive(win)) throw new Error('Annotation canvas is not running')
+  if (interactive !== nextInteractive) {
+    log('info', `Annotation drawing ${nextInteractive ? 'on' : 'off (mouse mode)'}`)
+  }
   interactive = nextInteractive
   win.setIgnoreMouseEvents(!interactive, { forward: true })
   keepToolbarOnTop()
@@ -568,7 +599,13 @@ export function isAnnotationOverlaySender(senderId: number): boolean {
 
 /** Toolbar to canvas. Switching tools also switches between drawing and desktop (mouse) mode. */
 export function forwardOverlayCommand(command: OverlayCommand): boolean {
-  if (!isAlive(canvasWindow)) return false
+  if (!isAlive(canvasWindow)) {
+    if (!droppedCommandLogged) {
+      droppedCommandLogged = true
+      log('warn', `Annotation command '${command.type}' dropped: there is no annotation canvas`)
+    }
+    return false
+  }
   if (command.type === 'tool') setAnnotationInteractive(command.tool !== 'mouse')
   canvasWindow.webContents.send(IPC_CHANNELS.overlayCommandReceived, command)
   return true

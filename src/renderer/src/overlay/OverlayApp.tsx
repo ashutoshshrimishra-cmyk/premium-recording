@@ -47,6 +47,7 @@ import {
 } from './options'
 import { DEFAULT_PEN_TYPE, type PenType } from './penStyles'
 import { overlayShellClass } from './hitSurface'
+import { createFirstUseLog } from './canvasDiagnostics'
 
 type CanvasTool = Exclude<OverlayTool, 'mouse'>
 
@@ -99,6 +100,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   const cursorFrameRef = useRef<number | null>(null)
   const cursorTickRef = useRef<() => void>(() => undefined)
   const cursorLayerDirtyRef = useRef(false)
+  const firstUseLogRef = useRef<ReturnType<typeof createFirstUseLog> | null>(null)
 
   if (storeRef.current === null) storeRef.current = new AnnotationStore()
 
@@ -131,6 +133,14 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
     if (cursorFrameRef.current === null) {
       cursorFrameRef.current = requestAnimationFrame(() => cursorTickRef.current())
     }
+  }, [])
+
+  /** Leaves a short trail in the app log, see canvasDiagnostics.ts. Never throws. */
+  const logFirstUse = useCallback((key: string, line: string): void => {
+    firstUseLogRef.current ??= createFirstUseLog((text) => {
+      window.api.diagnosticsLog(`canvas: ${text}`).catch(() => undefined)
+    })
+    firstUseLogRef.current(key, line)
   }, [])
 
   const markChanged = useCallback((): void => {
@@ -202,6 +212,10 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+      logFirstUse(
+        `down:${tool}:${interactive}`,
+        `pointer press (${event.pointerType}, button ${event.button}) with tool ${tool}, drawing ${interactive ? 'on' : 'off'}`
+      )
       if (
         interactive &&
         !hookSeenRef.current &&
@@ -258,6 +272,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
       color,
       eraseAt,
       interactive,
+      logFirstUse,
       markChanged,
       openTextEditor,
       penType,
@@ -479,6 +494,9 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   useEffect(() => {
     const store = storeRef.current
     if (!store) return
+    if (store.items.length > 0) {
+      logFirstUse('committed', `first annotation committed (${store.items.length} on the canvas)`)
+    }
     window.api
       .overlayReportHistory({
         canUndo: store.canUndo,
@@ -486,7 +504,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         hasAnnotations: store.items.length > 0
       })
       .catch((error: unknown) => console.error('Could not report annotation history', error))
-  }, [revision])
+  }, [logFirstUse, revision])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -623,6 +641,13 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
       drawFrameRef.current = () => undefined
     }
   }, [color, interactive, revision, scheduleCursor, scheduleDraw, selectedId, stamp, tool, width])
+
+  useEffect(() => {
+    logFirstUse(
+      'ready',
+      `ready, ${window.innerWidth}x${window.innerHeight} at scale ${window.devicePixelRatio}`
+    )
+  }, [logFirstUse])
 
   useEffect(() => {
     if (textEditor) textInputRef.current?.focus()
