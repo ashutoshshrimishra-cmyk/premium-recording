@@ -4,10 +4,12 @@ import { STAMP_SIZE, annotationBounds, hitTest } from '../src/renderer/src/overl
 import { drawAnnotation } from '../src/renderer/src/overlay/drawing'
 import {
   MAX_STAMP_IMAGE_CACHE,
+  activeStampImageVariants,
   clearStampImageCache,
   isKnownStamp,
   onStampImageChange,
   pendingStampImages,
+  setActiveStampImageVariants,
   stampImageCacheSize,
   stampImageEntry,
   waitForStampImages
@@ -209,6 +211,29 @@ describe('bounded bitmap cache and canvas drawing', () => {
     }
     expect(stampImageCacheSize()).toBe(MAX_STAMP_IMAGE_CACHE)
     await Promise.all(loads)
+  })
+
+  it('does not churn when more than 64 distinct variants are committed on the canvas', async () => {
+    const variants = STAMP_ASSETS.slice(0, MAX_STAMP_IMAGE_CACHE + 1).map((asset) => ({
+      id: asset.id,
+      color: COLOR,
+      width: WIDTH
+    }))
+    setActiveStampImageVariants(variants)
+    expect(activeStampImageVariants()).toBe(MAX_STAMP_IMAGE_CACHE + 1)
+    await Promise.all(
+      variants.map((variant) => stampImageEntry(variant.id, variant.color, variant.width)?.promise)
+    )
+    expect(stampImageCacheSize()).toBe(MAX_STAMP_IMAGE_CACHE + 1)
+    expect(createImageBitmap).toHaveBeenCalledTimes(MAX_STAMP_IMAGE_CACHE + 1)
+
+    for (const variant of variants) {
+      expect(stampImageEntry(variant.id, variant.color, variant.width)?.state).toBe('ready')
+    }
+    expect(createImageBitmap).toHaveBeenCalledTimes(MAX_STAMP_IMAGE_CACHE + 1)
+
+    setActiveStampImageVariants([])
+    expect(stampImageCacheSize()).toBe(MAX_STAMP_IMAGE_CACHE)
   })
 
   it('keeps a failed lazy decode visible as a selectable outline', async () => {

@@ -289,8 +289,11 @@ export const overlayHistoryStateSchema = z.object({
 export const overlayReportHistoryOutputSchema = z.boolean()
 
 /** Asset decode work that must finish before the desktop capturer takes a PNG. */
+export const overlayRenderRequestIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 export const overlayRenderStateSchema = z.object({
-  pendingAssets: z.number().int().min(0).max(64)
+  pendingAssets: z.number().int().min(0).max(1000),
+  /** Present only for a fresh-render request made immediately before Save PNG. */
+  requestId: overlayRenderRequestIdSchema.optional()
 })
 export const overlayReportRenderStateOutputSchema = z.boolean()
 

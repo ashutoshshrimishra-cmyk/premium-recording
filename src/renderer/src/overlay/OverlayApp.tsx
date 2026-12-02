@@ -14,9 +14,20 @@ import type {
   OverlayStamp,
   OverlayTool
 } from '../../../shared/ipc-schemas'
-import { AnnotationStore, translateAnnotation, type Point } from './annotationModel'
+import {
+  AnnotationStore,
+  translateAnnotation,
+  type Annotation,
+  type Point
+} from './annotationModel'
 import { sameLayerKey, type LayerKey } from './layerCache'
-import { onStampImageChange, pendingStampImages, preloadStampImage } from './stampImages'
+import {
+  onStampImageChange,
+  pendingStampImages,
+  preloadStampImage,
+  setActiveStampImageVariants,
+  waitForStampImages
+} from './stampImages'
 import {
   drawAnnotation,
   drawSelection,
@@ -73,6 +84,21 @@ const CURSORS: Record<CanvasTool, string> = {
   eraser: 'cell'
 }
 
+function assetStampVariants(items: readonly Annotation[]): Array<{
+  id: string
+  color: string
+  width: number
+}> {
+  return items
+    .filter(
+      (item): item is Annotation & { tool: 'stamp'; stamp: string } =>
+        item.tool === 'stamp' &&
+        typeof item.stamp === 'string' &&
+        (item.stamp.startsWith('icon:') || item.stamp.startsWith('annotation:'))
+    )
+    .map((item) => ({ id: item.stamp, color: item.color, width: item.width }))
+}
+
 /**
  * The annotation canvas. It is captured in the recording, so it contains only the drawings.
  * All controls live in the separate toolbar window and arrive here as commands.
@@ -108,6 +134,13 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   const firstUseLogRef = useRef<ReturnType<typeof createFirstUseLog> | null>(null)
 
   if (storeRef.current === null) storeRef.current = new AnnotationStore()
+
+  useEffect(
+    () => () => {
+      setActiveStampImageVariants([])
+    },
+    []
+  )
 
   const [tool, setTool] = useState<CanvasTool>('draw')
   const [shape, setShape] = useState<OverlayShape>(DEFAULT_SHAPE)
@@ -441,12 +474,22 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
     }
   }, [scheduleCursor])
 
-  // Image state changes invalidate the static layer. A zero-pending acknowledgement is sent only
-  // after two animation frames, so Save PNG cannot overtake the canvas paint on a slow machine.
+  // Image state changes invalidate the static layer. A scheduled zero is cancelled/rechecked when
+  // newer decode work starts, so an old acknowledgement cannot overtake a new stamp load.
   useEffect(() => {
     let reportFrame: number | null = null
     let confirmFrame: number | null = null
+    let generation = 0
+    const cancelFrames = (): void => {
+      if (reportFrame !== null) cancelAnimationFrame(reportFrame)
+      if (confirmFrame !== null) cancelAnimationFrame(confirmFrame)
+      reportFrame = null
+      confirmFrame = null
+    }
     const report = (): void => {
+      generation++
+      const expectedGeneration = generation
+      cancelFrames()
       const pendingAssets = pendingStampImages()
       if (pendingAssets > 0) {
         void window.api.overlayReportRenderState({ pendingAssets }).catch(() => undefined)
@@ -456,7 +499,11 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         reportFrame = null
         confirmFrame = requestAnimationFrame(() => {
           confirmFrame = null
-          void window.api.overlayReportRenderState({ pendingAssets: 0 }).catch(() => undefined)
+          if (generation !== expectedGeneration) return
+          const currentPending = pendingStampImages()
+          void window.api
+            .overlayReportRenderState({ pendingAssets: currentPending })
+            .catch(() => undefined)
         })
       })
     }
@@ -469,8 +516,8 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
     report()
     return () => {
       off()
-      if (reportFrame !== null) cancelAnimationFrame(reportFrame)
-      if (confirmFrame !== null) cancelAnimationFrame(confirmFrame)
+      generation++
+      cancelFrames()
     }
   }, [scheduleDraw])
 
@@ -498,6 +545,50 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
       if (secondFrame !== null) cancelAnimationFrame(secondFrame)
     }
   }, [color, scheduleDraw, stamp, width])
+
+  // Save PNG asks for a fresh, request-scoped render. This closes races where undo/resize starts a
+  // lazy decode just before Save and an older zero-pending report reaches the main process later.
+  useEffect(() => {
+    let cancelled = false
+    let latestRequest = 0
+    const nextFrame = (): Promise<void> =>
+      new Promise((resolve) => requestAnimationFrame(() => resolve()))
+    const prepare = async (requestId: number): Promise<void> => {
+      while (!cancelled && latestRequest === requestId) {
+        const store = storeRef.current
+        const version = store?.version ?? 0
+        const variants = assetStampVariants(store?.items ?? [])
+        setActiveStampImageVariants(variants)
+        await Promise.all(
+          variants.map((variant) => preloadStampImage(variant.id, variant.color, variant.width))
+        )
+        await waitForStampImages()
+        if (cancelled || latestRequest !== requestId) return
+        if ((storeRef.current?.version ?? 0) !== version || pendingStampImages() > 0) continue
+
+        if (layerRef.current) layerRef.current.key = null
+        presentedKeyRef.current = null
+        scheduleDraw()
+        await nextFrame()
+        await nextFrame()
+        if (cancelled || latestRequest !== requestId) return
+        if ((storeRef.current?.version ?? 0) !== version || pendingStampImages() > 0) continue
+
+        await window.api
+          .overlayReportRenderState({ pendingAssets: 0, requestId })
+          .catch(() => undefined)
+        return
+      }
+    }
+    const off = window.api.onOverlayRenderRequested((requestId) => {
+      latestRequest = requestId
+      void prepare(requestId)
+    })
+    return () => {
+      cancelled = true
+      off()
+    }
+  }, [scheduleDraw])
 
   // Commands from the toolbar window.
   useEffect(() => {
@@ -632,6 +723,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
 
       const store = storeRef.current
       const items = store?.items ?? []
+      setActiveStampImageVariants(assetStampVariants(items))
       const drag = dragRef.current
       const draggedId = drag && items.some((a) => a.id === drag.id) ? drag.id : null
       const layer = (layerRef.current ??= {

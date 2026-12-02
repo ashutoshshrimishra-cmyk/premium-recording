@@ -84,10 +84,11 @@ let screenshotDir: string | undefined
 let interactive = true
 /** True after a command was dropped because the canvas is missing, so that is logged once per session. */
 let droppedCommandLogged = false
-/** Main-process gate that prevents a PNG from racing a lazy SVG decode in the canvas renderer. */
-let assetRenderPending = false
-let selectedAssetStamp = false
-const renderReadyWaiters = new Set<() => void>()
+let nextRenderRequestId = 0
+const renderReadyWaiters = new Map<
+  number,
+  { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
+>()
 let panelDock: PanelDock = DEFAULT_DOCK
 let panelExpanded = false
 /** Round layout: the panel is shrunk to a dot. The popover is closed while it is. */
@@ -545,9 +546,11 @@ export async function openAnnotationOverlay(
   screenshotDir = saveDir
   interactive = true
   droppedCommandLogged = false
-  assetRenderPending = false
-  selectedAssetStamp = false
-  renderReadyWaiters.clear()
+  for (const [requestId, waiter] of renderReadyWaiters) {
+    clearTimeout(waiter.timer)
+    waiter.reject(new Error('The annotation canvas restarted before rendering finished'))
+    renderReadyWaiters.delete(requestId)
+  }
   const errors: string[] = []
 
   try {
@@ -627,47 +630,37 @@ export function forwardOverlayCommand(command: OverlayCommand): boolean {
     return false
   }
   if (command.type === 'tool') setAnnotationInteractive(command.tool !== 'mouse')
-  if (command.type === 'stamp') {
-    selectedAssetStamp =
-      command.stamp.startsWith('icon:') || command.stamp.startsWith('annotation:')
-    if (selectedAssetStamp) assetRenderPending = true
-  } else if ((command.type === 'color' || command.type === 'width') && selectedAssetStamp) {
-    assetRenderPending = true
-  }
   canvasWindow.webContents.send(IPC_CHANNELS.overlayCommandReceived, command)
   return true
 }
 
-/** Canvas acknowledgement after pending SVGs have painted into the cached annotation layer. */
+/** Canvas acknowledgement after a requested SVG set has painted into the cached layer. */
 export function reportOverlayRenderState(state: OverlayRenderState): boolean {
-  assetRenderPending = state.pendingAssets > 0
-  if (!assetRenderPending) {
-    for (const resolve of [...renderReadyWaiters]) resolve()
-    renderReadyWaiters.clear()
+  if (state.pendingAssets === 0 && state.requestId !== undefined) {
+    const waiter = renderReadyWaiters.get(state.requestId)
+    if (waiter) {
+      clearTimeout(waiter.timer)
+      renderReadyWaiters.delete(state.requestId)
+      waiter.resolve()
+    }
   }
   return true
 }
 
-async function waitForAssetRender(timeoutMs = 3000): Promise<number> {
-  if (!assetRenderPending) return 0
+/** Requests a fresh canvas render immediately before desktopCapturer takes the PNG. */
+async function waitForFreshAssetRender(timeoutMs = 5000): Promise<number> {
+  if (!isAlive(canvasWindow)) throw new Error('Annotation canvas is not running')
+  const requestId = ++nextRenderRequestId
   const started = Date.now()
-  await new Promise<void>((resolve, reject) => {
-    let done = false
-    const finish = (): void => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      renderReadyWaiters.delete(finish)
-      resolve()
-    }
+  const ready = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
-      if (done) return
-      done = true
-      renderReadyWaiters.delete(finish)
-      reject(new Error('The selected stamp is still loading; try Save again'))
+      renderReadyWaiters.delete(requestId)
+      reject(new Error('The stamp images are still loading; try Save again'))
     }, timeoutMs)
-    renderReadyWaiters.add(finish)
+    renderReadyWaiters.set(requestId, { resolve, reject, timer })
   })
+  canvasWindow.webContents.send(IPC_CHANNELS.overlayRenderRequested, requestId)
+  await ready
   return Date.now() - started
 }
 
@@ -717,7 +710,7 @@ async function writeScreenshot(png: Buffer): Promise<string> {
 export async function saveAnnotationScreenshot(): Promise<string> {
   const display = overlayDisplay
   if (!display) throw new Error('Annotation overlay is not running')
-  const waitedMs = await waitForAssetRender()
+  const waitedMs = await waitForFreshAssetRender()
   if (waitedMs > 0) {
     log('info', `Stamp PNG readiness: waited ${waitedMs} ms for the canvas bitmap to paint`)
   }
@@ -826,10 +819,11 @@ export function closeAnnotationOverlay(): void {
   canvasWindow = undefined
   toolbarWindow = undefined
   interactive = true
-  assetRenderPending = false
-  selectedAssetStamp = false
-  for (const resolve of [...renderReadyWaiters]) resolve()
-  renderReadyWaiters.clear()
+  for (const [requestId, waiter] of renderReadyWaiters) {
+    clearTimeout(waiter.timer)
+    waiter.reject(new Error('The annotation canvas closed before rendering finished'))
+    renderReadyWaiters.delete(requestId)
+  }
   for (const win of windows) {
     if (isAlive(win)) win.destroy()
   }

@@ -17,11 +17,37 @@ interface CachedStampImage extends StampImageEntry {
 
 export const MAX_STAMP_IMAGE_CACHE = 64
 const entries = new Map<string, CachedStampImage>()
+let activeVariantKeys = new Set<string>()
 const listeners = new Set<() => void>()
 let firstDecodeLogged = false
 
 const cacheKey = (id: string, color: string, width: number, size: number): string =>
   `${id}|${color.toLowerCase()}|${width}|${size}`
+
+export interface StampImageVariant {
+  id: string
+  color: string
+  width: number
+  size?: number
+}
+
+/**
+ * Pins variants used by committed annotations. They are the active canvas working set, not unused
+ * LRU cache; removing one would force a decode on every layer rebuild. Unused variants remain
+ * bounded to MAX_STAMP_IMAGE_CACHE.
+ */
+export function setActiveStampImageVariants(variants: readonly StampImageVariant[]): void {
+  activeVariantKeys = new Set(
+    variants.map((variant) =>
+      cacheKey(variant.id, variant.color, variant.width, variant.size ?? STAMP_SIZE)
+    )
+  )
+  trimCache()
+}
+
+export function activeStampImageVariants(): number {
+  return activeVariantKeys.size
+}
 
 export function isKnownStamp(id: string): boolean {
   return hasStampAsset(id)
@@ -42,7 +68,9 @@ function closeImage(image: CanvasImageSource | undefined): void {
 
 function trimCache(): void {
   while (entries.size > MAX_STAMP_IMAGE_CACHE) {
-    const oldest = entries.entries().next().value as [string, CachedStampImage] | undefined
+    const oldest = [...entries.entries()].find(([key]) => !activeVariantKeys.has(key))
+    // The on-canvas working set is not disposable cache: evicting it would immediately start the
+    // same decode again on the next layer paint. It may temporarily take the map above 64 entries.
     if (!oldest) return
     entries.delete(oldest[0])
     oldest[1].disposed = true
@@ -179,6 +207,7 @@ export function clearStampImageCache(): void {
     closeImage(entry.image)
   }
   entries.clear()
+  activeVariantKeys.clear()
 }
 
 export function stampImageCacheSize(): number {

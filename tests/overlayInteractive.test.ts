@@ -248,13 +248,24 @@ describe('annotation overlay main process', () => {
     expect(win.ignoreMouse.length).toBe(before)
   })
 
-  it('waits for an asset bitmap paint before starting a PNG capture', async () => {
+  it('waits for the matching fresh-render acknowledgement before starting a PNG capture', async () => {
     await open()
     forwardOverlayCommand({ type: 'stamp', stamp: 'icon:001_document' })
+    const win = canvas()
+    win.sent.length = 0
     const save = saveAnnotationScreenshot()
     await Promise.resolve()
     expect(state.captureCalls).toBe(0)
-    reportOverlayRenderState({ pendingAssets: 0 })
+    const request = win.sent.find(([channel]) => channel === IPC_CHANNELS.overlayRenderRequested)
+    const requestId = request?.[1] as number
+    expect(requestId).toBeGreaterThan(0)
+
+    // A delayed acknowledgement from an older request cannot open the gate.
+    reportOverlayRenderState({ pendingAssets: 0, requestId: requestId + 1 })
+    await Promise.resolve()
+    expect(state.captureCalls).toBe(0)
+
+    reportOverlayRenderState({ pendingAssets: 0, requestId })
     await expect(save).rejects.toThrow(/screen could not be captured/i)
     expect(state.captureCalls).toBe(1)
   })
