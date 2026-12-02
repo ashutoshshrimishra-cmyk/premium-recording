@@ -46,6 +46,7 @@ import {
   DEFAULT_WIDTH
 } from './options'
 import { DEFAULT_PEN_TYPE, type PenType } from './penStyles'
+import { overlayShellClass } from './hitSurface'
 
 type CanvasTool = Exclude<OverlayTool, 'mouse'>
 
@@ -639,7 +640,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   }
 
   return (
-    <main className="overlay-shell">
+    <main className={overlayShellClass(interactive)}>
       <canvas ref={cursorCanvasRef} className="overlay-cursor-layer" aria-hidden="true" />
       <canvas
         ref={canvasRef}

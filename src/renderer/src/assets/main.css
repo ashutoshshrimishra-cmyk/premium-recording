@@ -194,6 +194,11 @@ html.overlay-view #root {
   -webkit-user-select: none;
 }
 
+/* Faint fill while drawing is on, so Windows delivers clicks on empty areas (see hitSurface.ts). */
+.overlay-shell--hit {
+  background: rgb(0 0 0 / 1%);
+}
+
 .overlay-cursor-layer {
   position: absolute;
   inset: 0;
