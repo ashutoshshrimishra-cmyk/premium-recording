@@ -79,13 +79,7 @@ import {
 import { DEFAULT_PEN_TYPE } from '../overlay/penStyles'
 import { PenPreview } from './PenPreview'
 import { STAMP_ASSETS } from '../assets/stamps'
-import {
-  addRecentStamp,
-  filterStampAssets,
-  recentFirst,
-  stampGroupOf,
-  type StampGroup
-} from './stampSearch'
+import { addRecentStamp, stampGroupOf, stampSearchResults, type StampGroup } from './stampSearch'
 import { VirtualStampGrid } from './VirtualStampGrid'
 import { RoundMenu, type RoundSegmentItem } from './RoundMenu'
 import { useRoundCollapse } from './useRoundCollapse'
@@ -272,8 +266,13 @@ function StampPicker(props: {
   }, [])
   const items = useMemo(() => {
     if (group === 'basic') return []
-    return recentFirst(filterStampAssets(STAMP_ASSETS, group, debouncedQuery), recent)
+    return stampSearchResults(STAMP_ASSETS, group, debouncedQuery, recent)
   }, [debouncedQuery, group, recent])
+  // Enter must use what is visibly typed, not the result from 150 ms ago.
+  const firstImmediateItem = useMemo(() => {
+    if (group === 'basic') return undefined
+    return stampSearchResults(STAMP_ASSETS, group, query, recent)[0]
+  }, [group, query, recent])
 
   return (
     <div className="tb-stamps">
@@ -331,10 +330,10 @@ function StampPicker(props: {
                   event.stopPropagation()
                   if (query !== '') setQuery('')
                   else event.currentTarget.blur()
-                } else if (event.key === 'Enter' && items[0]) {
+                } else if (event.key === 'Enter' && firstImmediateItem) {
                   event.preventDefault()
                   event.stopPropagation()
-                  choose(items[0].id)
+                  choose(firstImmediateItem.id)
                 }
               }}
             />

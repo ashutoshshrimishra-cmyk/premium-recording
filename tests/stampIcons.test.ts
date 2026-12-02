@@ -18,12 +18,14 @@ import {
   filterStampAssets,
   normalizeStampSearch,
   recentFirst,
-  stampGroupOf
+  stampGroupOf,
+  stampSearchResults
 } from '../src/renderer/src/toolbar/stampSearch'
 import {
   horizontalStampRange,
   nextStampIndex,
-  verticalStampRange
+  verticalStampRange,
+  visibleStampTabIndex
 } from '../src/renderer/src/toolbar/stampVirtual'
 import {
   overlayAssetStampSchema,
@@ -112,6 +114,13 @@ describe('search, recent ordering and virtual ranges', () => {
     ])
   })
 
+  it('uses the current query for immediate Enter selection, independent of the debounced grid', () => {
+    const oldGrid = stampSearchResults(STAMP_ASSETS, 'icon', '', [])[0]
+    const current = stampSearchResults(STAMP_ASSETS, 'icon', 'book search', [])[0]
+    expect(oldGrid.id).not.toBe(current.id)
+    expect(current.name).toContain('book-search')
+  })
+
   it('renders at most visible rows plus one-row overscan', () => {
     const side = verticalStampRange(500, 180, 220, 1600)
     expect(side.end - side.start).toBeLessThanOrEqual(32)
@@ -120,12 +129,17 @@ describe('search, recent ordering and virtual ranges', () => {
     expect(strip.end - strip.start).toBeLessThanOrEqual(26)
   })
 
-  it('moves keyboard focus through a grid without creating 500 tab stops', () => {
+  it('moves keyboard focus through a grid with one visible roving tab stop', () => {
     expect(nextStampIndex(10, 'ArrowRight', 500, 4, false)).toBe(11)
     expect(nextStampIndex(10, 'ArrowDown', 500, 4, false)).toBe(14)
     expect(nextStampIndex(0, 'ArrowLeft', 500, 4, false)).toBe(0)
     expect(nextStampIndex(499, 'End', 500, 4, false)).toBe(499)
     expect(nextStampIndex(10, 'ArrowDown', 500, 500, true)).toBeUndefined()
+    const visible = verticalStampRange(500, 180, 220, 1600)
+    expect(visibleStampTabIndex(visible.start + 3, visible, 500)).toBe(visible.start + 3)
+    // A logical item scrolled out of the virtual window cannot be a DOM tab stop.
+    expect(visibleStampTabIndex(0, visible, 500)).toBe(visible.start)
+    expect(visibleStampTabIndex(0, { ...visible, end: visible.start }, 500)).toBe(-1)
   })
 })
 

@@ -6,6 +6,7 @@ import {
   nextStampIndex,
   STAMP_CELL_SIZE,
   verticalStampRange,
+  visibleStampTabIndex,
   type StampNavigationKey
 } from './stampVirtual'
 
@@ -46,9 +47,13 @@ export const VirtualStampGrid = memo(function VirtualStampGrid(props: {
 }): React.JSX.Element {
   const viewportRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<number | null>(null)
-  const pendingFocusRef = useRef<number | null>(null)
   const [viewport, setViewport] = useState({ width: 240, height: 160 })
   const [offset, setOffset] = useState(0)
+  const [activeIndex, setActiveIndex] = useState(() => {
+    const selected = props.assets.findIndex((asset) => asset.id === props.selected)
+    return selected >= 0 ? selected : 0
+  })
+  const [pendingFocus, setPendingFocus] = useState<number | null>(null)
 
   useEffect(() => {
     const element = viewportRef.current
@@ -68,14 +73,19 @@ export const VirtualStampGrid = memo(function VirtualStampGrid(props: {
     []
   )
 
+  // A search, tab change, or recent-first reorder starts at the beginning and gives the selected
+  // result (or the first result) the one roving tab stop.
   useEffect(() => {
     const element = viewportRef.current
     if (element) {
       element.scrollTop = 0
       element.scrollLeft = 0
     }
+    const selected = props.assets.findIndex((asset) => asset.id === props.selected)
+    setActiveIndex(selected >= 0 ? selected : 0)
+    setPendingFocus(null)
     setOffset(0)
-  }, [props.assets])
+  }, [props.assets, props.selected])
 
   const range = useMemo(
     () =>
@@ -85,18 +95,23 @@ export const VirtualStampGrid = memo(function VirtualStampGrid(props: {
     [offset, props.assets.length, props.horizontal, viewport]
   )
   const visible = props.assets.slice(range.start, range.end)
+  const tabIndex = visibleStampTabIndex(activeIndex, range, props.assets.length)
 
+  // pendingFocus is a dependency on purpose. Arrowing to an item already inside the same virtual
+  // range must still move focus; depending only on range.start/end left focus on the old button.
   useEffect(() => {
-    const index = pendingFocusRef.current
-    if (index === null || index < range.start || index >= range.end) return
-    pendingFocusRef.current = null
-    viewportRef.current?.querySelector<HTMLButtonElement>(`[data-stamp-index="${index}"]`)?.focus()
-  }, [range.end, range.start])
+    if (pendingFocus === null || pendingFocus < range.start || pendingFocus >= range.end) return
+    viewportRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-stamp-index="${pendingFocus}"]`)
+      ?.focus()
+    setPendingFocus(null)
+  }, [pendingFocus, range.end, range.start])
 
   const focusIndex = (index: number): void => {
     const element = viewportRef.current
     if (!element) return
-    pendingFocusRef.current = index
+    setActiveIndex(index)
+    setPendingFocus(index)
     const nextOffset = props.horizontal
       ? index * STAMP_CELL_SIZE
       : Math.floor(index / range.columns) * STAMP_CELL_SIZE
@@ -109,7 +124,7 @@ export const VirtualStampGrid = memo(function VirtualStampGrid(props: {
     <div
       ref={viewportRef}
       className={`tb-stamps__grid${props.horizontal ? ' tb-stamps__grid--horizontal' : ''}`}
-      role="group"
+      role="grid"
       aria-label="Stamp icons"
       onScroll={(event) => {
         const element = event.currentTarget
@@ -122,6 +137,7 @@ export const VirtualStampGrid = memo(function VirtualStampGrid(props: {
     >
       <div
         className="tb-stamps__virtual"
+        role="row"
         style={
           props.horizontal
             ? { width: range.totalSize, height: STAMP_CELL_SIZE }
@@ -136,6 +152,7 @@ export const VirtualStampGrid = memo(function VirtualStampGrid(props: {
             <button
               key={asset.id}
               type="button"
+              role="gridcell"
               className="tb-stamp"
               style={{
                 transform: props.horizontal
@@ -146,6 +163,8 @@ export const VirtualStampGrid = memo(function VirtualStampGrid(props: {
               aria-label={asset.name}
               title={asset.name}
               data-stamp-index={index}
+              tabIndex={index === tabIndex ? 0 : -1}
+              onFocus={() => setActiveIndex(index)}
               onClick={() => props.onChoose(asset.id)}
               onKeyDown={(event) => {
                 const key = event.key as StampNavigationKey

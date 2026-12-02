@@ -8,6 +8,16 @@ export interface VirtualRange {
   totalSize: number
 }
 
+/**
+ * The one mounted button that participates in the Tab order. If the logical active item is outside
+ * the virtual window (for example after wheel scrolling), the first visible item becomes tabbable.
+ */
+export function visibleStampTabIndex(active: number, range: VirtualRange, count: number): number {
+  if (count <= 0 || range.start >= range.end) return -1
+  if (active >= range.start && active < range.end && active < count) return active
+  return Math.min(count - 1, range.start)
+}
+
 export type StampNavigationKey =
   'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End'
 

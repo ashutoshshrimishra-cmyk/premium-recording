@@ -54,3 +54,13 @@ export function recentFirst<T extends { id: string }>(
 export function addRecentStamp(recent: readonly string[], id: string, limit = 16): string[] {
   return [id, ...recent.filter((item) => item !== id)].slice(0, Math.max(0, limit))
 }
+
+/** Search plus recent-first ordering, shared by the debounced grid and immediate Enter handling. */
+export function stampSearchResults<T extends SearchableStamp>(
+  assets: readonly T[],
+  group: 'icon' | 'annotation',
+  query: string,
+  recent: readonly string[]
+): T[] {
+  return recentFirst(filterStampAssets(assets, group, query), recent)
+}
