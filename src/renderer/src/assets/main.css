@@ -45,6 +45,7 @@
   --tb-dock: #9b9da6;
   --tb-level: #3ecf8e;
   --tb-swatch-border: #ffffff;
+  --tb-swatch-edge: rgba(255, 255, 255, 0.18);
   --tb-focus: #ffffff;
 
   /* Round menu and collapsed dot */
@@ -121,7 +122,8 @@
   --tb-chip-hover: #eceff4;
   --tb-dock: #667085;
   --tb-level: #1fa971;
-  --tb-swatch-border: #ffffff;
+  --tb-swatch-border: #101828;
+  --tb-swatch-edge: rgba(16, 24, 40, 0.22);
   --tb-focus: #14161a;
 
   --tb-round-bg: #ffffff;
@@ -317,6 +319,7 @@ html.toolbar-view #root {
   height: 20px;
   border: 2px solid var(--tb-swatch-border);
   border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--tb-swatch-edge);
 }
 
 .tb-divider {
@@ -413,11 +416,14 @@ html.toolbar-view #root {
   padding: 0;
   border: 2px solid transparent;
   border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--tb-swatch-edge);
 }
 
 .tb-swatch[aria-pressed='true'] {
   border-color: var(--tb-swatch-border);
-  box-shadow: 0 0 0 2px var(--tb-accent);
+  box-shadow:
+    inset 0 0 0 1px var(--tb-swatch-edge),
+    0 0 0 2px var(--tb-accent);
 }
 
 .tb-color-input {

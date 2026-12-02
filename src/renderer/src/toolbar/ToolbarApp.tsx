@@ -880,7 +880,7 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
             cy={y}
             r={9}
             fill={color}
-            style={{ stroke: 'var(--tb-swatch-border)' }}
+            style={{ stroke: 'var(--tb-swatch-edge)' }}
             strokeWidth={2}
           />
         ),
