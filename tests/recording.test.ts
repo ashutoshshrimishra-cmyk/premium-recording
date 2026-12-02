@@ -2,10 +2,12 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { diskSpaceLevel } from '../src/main/diskMonitor'
 import {
   appendRecordingChunk,
   generateRecordingFilename,
   hasEnoughDiskSpace,
+  MIN_FREE_BYTES_TO_START,
   startRecordingFile,
   stopRecordingFile
 } from '../src/main/recording'
@@ -22,6 +24,12 @@ describe('recording helpers', () => {
   it('checks the minimum writable disk capacity', () => {
     expect(hasEnoughDiskSpace(101 * 1024 * 1024)).toBe(true)
     expect(hasEnoughDiskSpace(99 * 1024 * 1024)).toBe(false)
+  })
+
+  it('does not start a recording that the disk monitor would stop at its first check', () => {
+    expect(diskSpaceLevel(MIN_FREE_BYTES_TO_START)).not.toBe('critical')
+    expect(diskSpaceLevel(MIN_FREE_BYTES_TO_START - 1)).toBe('critical')
+    expect(hasEnoughDiskSpace(MIN_FREE_BYTES_TO_START, MIN_FREE_BYTES_TO_START)).toBe(true)
   })
 
   it('persists chunk data before finalizing the recording file', async () => {

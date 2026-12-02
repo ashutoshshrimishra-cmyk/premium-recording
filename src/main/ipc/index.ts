@@ -112,6 +112,7 @@ import {
 import { toStopFailure } from '../recordingErrors'
 import { startDiskMonitor } from '../diskMonitor'
 import {
+  isOwnerPageReplaced,
   isStartupCancelled,
   once,
   ownerLossTeardown,
@@ -507,10 +508,18 @@ export function registerIpc(): void {
       log('warn', `Recording window went away during phase '${session.phase}'`)
       void session.end(ownerLossTeardown(session.phase))
     }
+    // A reload replaces the page that holds the recorder. Without this the session would stay
+    // active for good, and every later start would fail with "already in progress".
+    const onOwnerNavigation = (
+      event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>
+    ): void => {
+      if (isOwnerPageReplaced(event)) onOwnerLoss()
+    }
     const run = once(
       async () => {
         owner.removeListener('destroyed', onOwnerLoss)
         owner.removeListener('render-process-gone', onOwnerLoss)
+        owner.removeListener('did-start-navigation', onOwnerNavigation)
         session.stopMonitors?.()
         closeAnnotationOverlay()
         setSelectedSourceId('')
@@ -530,6 +539,7 @@ export function registerIpc(): void {
     }
     owner.on('destroyed', onOwnerLoss)
     owner.on('render-process-gone', onOwnerLoss)
+    owner.on('did-start-navigation', onOwnerNavigation)
     return session
   }
 
