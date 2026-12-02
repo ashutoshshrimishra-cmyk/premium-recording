@@ -128,7 +128,7 @@ vi.mock('electron-store', () => ({
     get(): string {
       return 'right'
     }
-    set(): void {}
+    set = vi.fn()
   }
 }))
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
