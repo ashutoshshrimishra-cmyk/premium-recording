@@ -12,7 +12,8 @@ import type {
   OverlayFontFamily,
   OverlayShape,
   OverlayStamp,
-  OverlayTool
+  OverlayTool,
+  SpotlightSettings
 } from '../../../shared/ipc-schemas'
 import {
   AnnotationStore,
@@ -58,6 +59,7 @@ import {
   DEFAULT_WIDTH
 } from './options'
 import { DEFAULT_PEN_TYPE, type PenType } from './penStyles'
+import { DEFAULT_SPOTLIGHT_SETTINGS } from './spotlight'
 import { overlayShellClass } from './hitSurface'
 import { createFirstUseLog } from './canvasDiagnostics'
 
@@ -150,6 +152,9 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE)
   const [fontFamily, setFontFamily] = useState<OverlayFontFamily>(DEFAULT_FONT_FAMILY)
   const [penType, setPenType] = useState<PenType>(DEFAULT_PEN_TYPE)
+  const [spotlightSettings, setSpotlightSettings] = useState<SpotlightSettings>(
+    DEFAULT_SPOTLIGHT_SETTINGS
+  )
   const [interactive, setInteractive] = useState(true)
   const [textEditor, setTextEditor] = useState<TextEditor | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -621,6 +626,9 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         case 'fontFamily':
           setFontFamily(command.fontFamily)
           break
+        case 'spotlightSettings':
+          setSpotlightSettings(command.settings)
+          break
         case 'undo':
           closeTextEditor(true)
           if (storeRef.current?.undo()) markChanged()
@@ -801,7 +809,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
       if (draft) drawAnnotation(transient, draft)
 
       if (interactive && tool === 'spotlight') {
-        drawSpotlight(transient, bounds.width, bounds.height, hoverRef.current)
+        drawSpotlight(transient, bounds.width, bounds.height, hoverRef.current, spotlightSettings)
       }
       if (interactive && tool === 'stamp' && hoverRef.current) {
         transient.save()
@@ -845,7 +853,18 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
       frameRef.current = null
       drawFrameRef.current = () => undefined
     }
-  }, [color, interactive, revision, scheduleCursor, scheduleDraw, selectedId, stamp, tool, width])
+  }, [
+    color,
+    interactive,
+    revision,
+    scheduleCursor,
+    scheduleDraw,
+    selectedId,
+    spotlightSettings,
+    stamp,
+    tool,
+    width
+  ])
 
   useEffect(() => {
     logFirstUse(
@@ -883,7 +902,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         onPointerCancel={(event) => finishPointer(event, false)}
         onPointerLeave={() => {
           hoverRef.current = undefined
-          if (tool === 'stamp') scheduleDraw()
+          if (tool === 'stamp' || tool === 'spotlight') scheduleDraw()
         }}
         onLostPointerCapture={handleLostPointerCapture}
       />

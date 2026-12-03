@@ -83,21 +83,41 @@ function touch(key: string, entry: CachedStampImage): void {
   entries.set(key, entry)
 }
 
-async function imageFromSvg(svg: string, size: number): Promise<CanvasImageSource> {
-  if (typeof createImageBitmap === 'function') {
-    return createImageBitmap(new Blob([svg], { type: 'image/svg+xml' }), {
-      resizeWidth: size,
-      resizeHeight: size,
-      resizeQuality: 'high'
-    })
-  }
-  if (typeof Image === 'undefined') throw new Error('No image decoder is available')
+function imageElementFromSvg(svg: string): Promise<HTMLImageElement> {
+  if (typeof Image === 'undefined') throw new Error('No image element decoder is available')
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image()
     image.onload = (): void => resolve(image)
     image.onerror = (): void => reject(new Error('Could not decode stamp SVG'))
     image.src = stampSvgDataUrl(svg)
   })
+}
+
+async function imageFromSvg(svg: string, size: number): Promise<CanvasImageSource> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(new Blob([svg], { type: 'image/svg+xml' }), {
+        resizeWidth: size,
+        resizeHeight: size,
+        resizeQuality: 'high'
+      })
+    } catch (bitmapError: unknown) {
+      // Some Windows/Electron builds expose createImageBitmap but reject SVG blobs. The picker
+      // already proves Chromium can decode the same SVG through an <img>, so retry that path.
+      try {
+        return await imageElementFromSvg(svg)
+      } catch (imageError: unknown) {
+        const bitmapDetail =
+          bitmapError instanceof Error ? bitmapError.message : String(bitmapError)
+        const imageDetail = imageError instanceof Error ? imageError.message : String(imageError)
+        throw new Error(
+          `Bitmap decode failed (${bitmapDetail}); image decode failed (${imageDetail})`,
+          { cause: imageError }
+        )
+      }
+    }
+  }
+  return imageElementFromSvg(svg)
 }
 
 /**

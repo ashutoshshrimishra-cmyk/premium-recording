@@ -241,6 +241,13 @@ export const overlayPenTypeSchema = z.enum(['ballpoint', 'nib', 'gel', 'marker',
 /** Text annotation fonts. 'segoeUI' is the original font. */
 export const overlayFontFamilySchema = z.enum(['segoeUI', 'segoePrint', 'calibri', 'georgia'])
 
+export const overlaySpotlightShapeSchema = z.enum(['round', 'ellipse', 'rectangle'])
+export const spotlightSettingsSchema = z.object({
+  shape: overlaySpotlightShapeSchema,
+  /** Normalized aperture size: 0 is a small point and 100 covers the full window. */
+  size: z.number().int().min(0).max(100)
+})
+
 export const cursorEffectSettingsSchema = z.object({
   highlight: z.boolean(),
   ripple: z.boolean(),
@@ -273,6 +280,7 @@ export const overlayCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fontSize'), fontSize: z.number().int().min(8).max(200) }),
   z.object({ type: z.literal('penType'), penType: overlayPenTypeSchema }),
   z.object({ type: z.literal('fontFamily'), fontFamily: overlayFontFamilySchema }),
+  z.object({ type: z.literal('spotlightSettings'), settings: spotlightSettingsSchema }),
   z.object({ type: z.literal('undo') }),
   z.object({ type: z.literal('redo') }),
   z.object({ type: z.literal('clear') }),
@@ -386,6 +394,8 @@ export type OverlayStamp = z.infer<typeof overlayStampSchema>
 export type OverlayBuiltInStamp = z.infer<typeof overlayBuiltInStampSchema>
 export type OverlayPenType = z.infer<typeof overlayPenTypeSchema>
 export type OverlayFontFamily = z.infer<typeof overlayFontFamilySchema>
+export type OverlaySpotlightShape = z.infer<typeof overlaySpotlightShapeSchema>
+export type SpotlightSettings = z.infer<typeof spotlightSettingsSchema>
 export type OverlayCursor = z.infer<typeof overlayCursorSchema>
 export type OverlayClick = z.infer<typeof overlayClickSchema>
 export type OverlayCommand = z.infer<typeof overlayCommandSchema>

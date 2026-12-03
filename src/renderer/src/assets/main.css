@@ -812,6 +812,53 @@ html.toolbar-view #root {
   background: var(--tb-level);
 }
 
+.tb-spotlight {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+}
+
+.tb-spotlight__size {
+  display: flex;
+  min-width: 190px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  color: var(--tb-chip-text);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tb-spotlight__size input {
+  width: clamp(120px, 20vw, 280px);
+  min-width: 80px;
+  flex: 1;
+  accent-color: var(--tb-accent);
+}
+
+.tb-spotlight__size output {
+  width: 36px;
+  color: var(--tb-text-strong);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.tb-options--side .tb-spotlight {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.tb-options--side .tb-spotlight__size {
+  width: 100%;
+  min-width: 0;
+}
+
+.tb-options--side .tb-spotlight__size input {
+  width: 100%;
+}
+
 .tb-chip[disabled] {
   opacity: 0.5;
 }

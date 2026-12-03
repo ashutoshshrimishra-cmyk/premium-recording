@@ -1,8 +1,9 @@
 import { STAMP_SIZE, annotationBounds, type Annotation, type Point } from './annotationModel'
-import type { OverlayFontFamily } from '../../../shared/ipc-schemas'
+import type { OverlayFontFamily, SpotlightSettings } from '../../../shared/ipc-schemas'
 import { TEXT_FONT_FAMILY, fontStack } from './options'
 import { NIB_MIN_RATIO, nibPolygons, penStroke, smoothPoints } from './penStyles'
 import { stampImageEntry } from './stampImages'
+import { DEFAULT_SPOTLIGHT_SETTINGS, spotlightAperture } from './spotlight'
 
 export type DraftAnnotation = Omit<Annotation, 'id'>
 
@@ -384,13 +385,13 @@ export function drawSelection(context: CanvasRenderingContext2D, annotation: Ann
   context.restore()
 }
 
-/** Dims the whole screen except a soft circle around the cursor. */
+/** Dims the whole screen except the configured aperture around the cursor. */
 export function drawSpotlight(
   context: CanvasRenderingContext2D,
   width: number,
   height: number,
   center: Point | undefined,
-  radius = 130
+  settings: SpotlightSettings = DEFAULT_SPOTLIGHT_SETTINGS
 ): void {
   context.save()
   context.fillStyle = 'rgb(0 0 0 / 62%)'
@@ -399,9 +400,22 @@ export function drawSpotlight(
     context.restore()
     return
   }
+
+  const aperture = spotlightAperture(width, height, center, settings)
   context.beginPath()
   context.rect(0, 0, width, height)
-  context.arc(center.x, center.y, radius, 0, Math.PI * 2, true)
+  if (aperture.shape === 'round') {
+    context.arc(center.x, center.y, aperture.radius, 0, Math.PI * 2, true)
+  } else if (aperture.shape === 'ellipse') {
+    context.ellipse(center.x, center.y, aperture.radiusX, aperture.radiusY, 0, 0, Math.PI * 2, true)
+  } else {
+    context.rect(
+      center.x - aperture.halfWidth,
+      center.y - aperture.halfHeight,
+      aperture.halfWidth * 2,
+      aperture.halfHeight * 2
+    )
+  }
   context.fill('evenodd')
   context.restore()
 }

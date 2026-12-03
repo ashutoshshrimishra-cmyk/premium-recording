@@ -51,15 +51,17 @@ import type {
   OverlayBuiltInStamp,
   OverlayPenType,
   OverlayShape,
+  OverlaySpotlightShape,
   OverlayStamp,
   OverlayTool,
   PanelDock,
   PanelLayout,
-  PanelRoundSide
+  PanelRoundSide,
+  SpotlightSettings
 } from '../../../shared/ipc-schemas'
 import { showShortcut } from '../app/platform'
 import { DEFAULT_SHORTCUTS } from '../../../shared/shortcuts'
-import { cursorEffectSettingsSchema } from '../../../shared/ipc-schemas'
+import { cursorEffectSettingsSchema, spotlightSettingsSchema } from '../../../shared/ipc-schemas'
 import { defaultCursorEffect, type CursorEffectSettings } from '../overlay/cursorEffect'
 import {
   COLORS,
@@ -77,6 +79,11 @@ import {
   fontStack
 } from '../overlay/options'
 import { DEFAULT_PEN_TYPE } from '../overlay/penStyles'
+import {
+  DEFAULT_SPOTLIGHT_SETTINGS,
+  SPOTLIGHT_SHAPES,
+  SPOTLIGHT_SIZE_PRESETS
+} from '../overlay/spotlight'
 import { PenPreview } from './PenPreview'
 import { STAMP_ASSETS } from '../assets/stamps'
 import { addRecentStamp, stampGroupOf, stampSearchResults, type StampGroup } from './stampSearch'
@@ -90,6 +97,7 @@ import type { RoundSegment } from './roundGeometry'
 type Panel = 'tool' | 'format' | 'mic' | 'cursor'
 
 const CURSOR_STORAGE_KEY = 'premium-recording.cursorEffect'
+const SPOTLIGHT_STORAGE_KEY = 'premium-recording.spotlight'
 
 function loadCursorEffect(): CursorEffectSettings {
   try {
@@ -102,6 +110,20 @@ function loadCursorEffect(): CursorEffectSettings {
     return parsed.success ? parsed.data : defaultCursorEffect
   } catch {
     return defaultCursorEffect
+  }
+}
+
+function loadSpotlightSettings(): SpotlightSettings {
+  try {
+    const raw = window.localStorage.getItem(SPOTLIGHT_STORAGE_KEY)
+    if (!raw) return DEFAULT_SPOTLIGHT_SETTINGS
+    const parsed = spotlightSettingsSchema.safeParse({
+      ...DEFAULT_SPOTLIGHT_SETTINGS,
+      ...(JSON.parse(raw) as object)
+    })
+    return parsed.success ? parsed.data : DEFAULT_SPOTLIGHT_SETTINGS
+  } catch {
+    return DEFAULT_SPOTLIGHT_SETTINGS
   }
 }
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
@@ -422,6 +444,8 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
   const roundCollapse = useRoundCollapse(applyLayout)
   const [mic, setMic] = useState<MicState>(INITIAL_MIC)
   const [cursorEffect, setCursorEffect] = useState<CursorEffectSettings>(loadCursorEffect)
+  const [spotlightSettings, setSpotlightSettings] =
+    useState<SpotlightSettings>(loadSpotlightSettings)
   const [shortcuts, setShortcuts] = useState(DEFAULT_SHORTCUTS)
   const vertical = dock === 'left' || dock === 'right'
   const round = dock === 'round'
@@ -492,8 +516,27 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     }
   }, [cursorEffect])
 
+  useEffect(() => {
+    window.api
+      .overlaySendCommand({ type: 'spotlightSettings', settings: spotlightSettings })
+      .catch((error: unknown) => console.error('Spotlight settings command failed', error))
+    try {
+      window.localStorage.setItem(SPOTLIGHT_STORAGE_KEY, JSON.stringify(spotlightSettings))
+    } catch {
+      // Persistence is optional.
+    }
+  }, [spotlightSettings])
+
   const toggleCursor = (key: 'highlight' | 'ripple' | 'drawPointer'): void => {
     setCursorEffect((current) => ({ ...current, [key]: !current[key] }))
+  }
+
+  const chooseSpotlightShape = (shape: OverlaySpotlightShape): void => {
+    setSpotlightSettings((current) => ({ ...current, shape }))
+  }
+
+  const chooseSpotlightSize = (size: number): void => {
+    setSpotlightSettings((current) => ({ ...current, size }))
   }
 
   const chooseTool = (next: OverlayTool): void => {
@@ -502,7 +545,8 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     setTool(next)
     if (next !== 'mouse') lastDrawingTool.current = next
     // Tools with options open the round panel's popover right away.
-    if (next === 'draw' || next === 'text' || next === 'stamp') setRoundOpen(true)
+    if (next === 'draw' || next === 'text' || next === 'stamp' || next === 'spotlight')
+      setRoundOpen(true)
     send({ type: 'tool', tool: next })
   }
 
@@ -802,12 +846,68 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     </div>
   )
 
+  const spotlightOptions = (
+    <div className="tb-spotlight" role="group" aria-label="Spotlight settings">
+      <div className="tb-group" role="group" aria-label="Spotlight shape">
+        {SPOTLIGHT_SHAPES.map(({ shape: item, label }) => (
+          <ChipButton
+            key={item}
+            label={label}
+            icon={
+              item === 'round' ? (
+                <Circle size={15} />
+              ) : item === 'ellipse' ? (
+                <Circle size={15} style={{ transform: 'scaleX(1.35)' }} />
+              ) : (
+                <RectangleHorizontal size={15} />
+              )
+            }
+            pressed={spotlightSettings.shape === item}
+            onClick={() => chooseSpotlightShape(item)}
+          />
+        ))}
+      </div>
+      <label className="tb-spotlight__size">
+        <span>Size</span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={spotlightSettings.size}
+          aria-label="Spotlight size from point to full window"
+          onChange={(event) => chooseSpotlightSize(Number(event.target.value))}
+        />
+        <output>{spotlightSettings.size}%</output>
+      </label>
+      <div
+        className="tb-group tb-spotlight__presets"
+        role="group"
+        aria-label="Spotlight size preset"
+      >
+        {SPOTLIGHT_SIZE_PRESETS.map(({ label, size }) => (
+          <button
+            key={label}
+            type="button"
+            className="tb-chip tb-chip--compact"
+            aria-pressed={spotlightSettings.size === size}
+            title={`${label} spotlight size`}
+            onClick={() => chooseSpotlightSize(size)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+
   const needsOptions =
     message !== '' ||
     panel === 'format' ||
     panel === 'cursor' ||
     panel === 'mic' ||
-    (panel === 'tool' && (tool === 'draw' || tool === 'stamp' || tool === 'text'))
+    (panel === 'tool' &&
+      (tool === 'draw' || tool === 'stamp' || tool === 'text' || tool === 'spotlight'))
   // Horizontal docks get an extra row with the pen controls while Draw is selected.
   const penRow = !vertical && panel === 'tool' && tool === 'draw'
   // The round panel opens its popover on demand (hub button, tools with options, messages).
@@ -852,6 +952,8 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     options = micOptions
   } else if (panel === 'cursor') {
     options = cursorOptions
+  } else if (tool === 'spotlight') {
+    options = spotlightOptions
   } else if (tool === 'draw') {
     const shapes = (
       <div className="tb-group" role="group" aria-label="Drawing shape">
