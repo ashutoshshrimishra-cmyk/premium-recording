@@ -820,10 +820,11 @@ html.toolbar-view #root {
   gap: 14px;
 }
 
+/* The slider is the only part that shrinks, so the shape and Low/Default/High chips never clip. */
 .tb-spotlight__size {
   display: flex;
-  min-width: 190px;
-  flex: 1;
+  min-width: 0;
+  flex: 1 1 auto;
   align-items: center;
   gap: 8px;
   color: var(--tb-chip-text);
@@ -832,31 +833,49 @@ html.toolbar-view #root {
 }
 
 .tb-spotlight__size input {
-  width: clamp(120px, 20vw, 280px);
-  min-width: 80px;
-  flex: 1;
+  width: 0;
+  min-width: 72px;
+  max-width: 280px;
+  flex: 1 1 160px;
   accent-color: var(--tb-accent);
 }
 
 .tb-spotlight__size output {
   width: 36px;
+  flex: none;
   color: var(--tb-text-strong);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
+/* Side and round panels stack the controls at the top instead of stretching them apart. */
 .tb-options--side .tb-spotlight {
+  width: 100%;
+  flex: none;
   flex-direction: column;
   align-items: flex-start;
 }
 
 .tb-options--side .tb-spotlight__size {
   width: 100%;
-  min-width: 0;
+  flex: none;
 }
 
 .tb-options--side .tb-spotlight__size input {
-  width: 100%;
+  max-width: none;
+}
+
+/* Narrow top/bottom panels show the Spotlight shapes as icons; the names stay as tooltips. */
+@media (max-width: 905px) {
+  .tb-row--options .tb-group[aria-label='Spotlight shape'] .tb-chip {
+    min-width: 34px;
+    justify-content: center;
+    padding: 0 8px;
+  }
+
+  .tb-row--options .tb-group[aria-label='Spotlight shape'] .tb-chip span {
+    display: none;
+  }
 }
 
 .tb-chip[disabled] {

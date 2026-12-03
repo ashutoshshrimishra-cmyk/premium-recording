@@ -86,19 +86,38 @@ const CURSORS: Record<CanvasTool, string> = {
   eraser: 'cell'
 }
 
-function assetStampVariants(items: readonly Annotation[]): Array<{
+interface SelectedStamp {
+  stamp: OverlayStamp
+  color: string
+  width: number
+}
+
+const isAssetStamp = (stamp: unknown): stamp is string =>
+  typeof stamp === 'string' && (stamp.startsWith('icon:') || stamp.startsWith('annotation:'))
+
+/**
+ * Icon-pack variants to keep decoded: every committed stamp plus the selected one. Pinning the
+ * selection keeps its hover preview from being evicted and re-decoded every frame once more than
+ * 64 distinct stamps are on the canvas.
+ */
+function assetStampVariants(
+  items: readonly Annotation[],
+  selected?: SelectedStamp
+): Array<{
   id: string
   color: string
   width: number
 }> {
-  return items
+  const variants = items
     .filter(
       (item): item is Annotation & { tool: 'stamp'; stamp: string } =>
-        item.tool === 'stamp' &&
-        typeof item.stamp === 'string' &&
-        (item.stamp.startsWith('icon:') || item.stamp.startsWith('annotation:'))
+        item.tool === 'stamp' && isAssetStamp(item.stamp)
     )
     .map((item) => ({ id: item.stamp, color: item.color, width: item.width }))
+  if (selected && isAssetStamp(selected.stamp)) {
+    variants.push({ id: selected.stamp, color: selected.color, width: selected.width })
+  }
+  return variants
 }
 
 /**
@@ -165,6 +184,12 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   useEffect(() => {
     textSizeRef.current = { fontSize, color, fontFamily }
   }, [fontSize, color, fontFamily])
+
+  // Latest stamp selection for the Save PNG preparation, which outlives individual renders.
+  const selectedStampRef = useRef<SelectedStamp>({ stamp, color, width })
+  useEffect(() => {
+    selectedStampRef.current = { stamp, color, width }
+  }, [stamp, color, width])
 
   const scheduleDraw = useCallback((): void => {
     if (frameRef.current === null) {
@@ -562,7 +587,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
       while (!cancelled && latestRequest === requestId) {
         const store = storeRef.current
         const version = store?.version ?? 0
-        const variants = assetStampVariants(store?.items ?? [])
+        const variants = assetStampVariants(store?.items ?? [], selectedStampRef.current)
         setActiveStampImageVariants(variants)
         await Promise.all(
           variants.map((variant) => preloadStampImage(variant.id, variant.color, variant.width))
@@ -731,7 +756,7 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
 
       const store = storeRef.current
       const items = store?.items ?? []
-      setActiveStampImageVariants(assetStampVariants(items))
+      setActiveStampImageVariants(assetStampVariants(items, { stamp, color, width }))
       const drag = dragRef.current
       const draggedId = drag && items.some((a) => a.id === drag.id) ? drag.id : null
       const layer = (layerRef.current ??= {

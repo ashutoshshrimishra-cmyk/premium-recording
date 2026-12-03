@@ -14,7 +14,7 @@ import {
   stampImageEntry,
   waitForStampImages
 } from '../src/renderer/src/overlay/stampImages'
-import { customizeStampSvg, svgStrokeWidth } from '../src/renderer/src/overlay/stampSvg'
+import { customizeStampSvg, stampStrokeScale } from '../src/renderer/src/overlay/stampSvg'
 import {
   addRecentStamp,
   filterStampAssets,
@@ -81,19 +81,22 @@ describe('stamp schema', () => {
 })
 
 describe('custom color and stroke', () => {
-  it('replaces pack yellow and every stroke width without changing geometry', () => {
+  it('replaces pack yellow and scales every stroke width without changing geometry', () => {
     const source =
       '<svg width="512" height="512"><g stroke="#F6B21B" stroke-width="7"><path stroke-width="3.8"/></g></svg>'
     const output = customizeStampSvg(source, COLOR, WIDTH, STAMP_SIZE)
     expect(output).not.toContain('#F6B21B')
     expect(output.match(new RegExp(COLOR, 'g'))).toHaveLength(1)
-    expect(output.match(/stroke-width="14\.29"/g)).toHaveLength(2)
+    // Each stroke keeps its own weight relative to the others, so inner symbols are not filled in.
+    expect(output).toContain('stroke-width="8.75"')
+    expect(output).toContain('stroke-width="4.75"')
     expect(output).toContain(`width="${STAMP_SIZE}" height="${STAMP_SIZE}"`)
   })
 
-  it('scales selected canvas width to the SVG viewBox', () => {
-    expect(svgStrokeWidth(4, 50)).toBe(16)
-    expect(svgStrokeWidth(0, 50)).toBe(4)
+  it('maps the selected width to a bounded stroke multiplier', () => {
+    expect(stampStrokeScale(4)).toBe(1.25)
+    expect(stampStrokeScale(0)).toBe(0.625)
+    expect(stampStrokeScale(40)).toBe(2)
   })
 })
 

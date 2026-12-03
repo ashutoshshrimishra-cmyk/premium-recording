@@ -32,9 +32,9 @@ export interface StampImageVariant {
 }
 
 /**
- * Pins variants used by committed annotations. They are the active canvas working set, not unused
- * LRU cache; removing one would force a decode on every layer rebuild. Unused variants remain
- * bounded to MAX_STAMP_IMAGE_CACHE.
+ * Pins variants used by committed annotations and the selected stamp that is about to be placed.
+ * They are the active canvas working set, not unused LRU cache; removing one would force a decode
+ * on every paint. Unused variants remain bounded to MAX_STAMP_IMAGE_CACHE.
  */
 export function setActiveStampImageVariants(variants: readonly StampImageVariant[]): void {
   activeVariantKeys = new Set(
@@ -66,9 +66,12 @@ function closeImage(image: CanvasImageSource | undefined): void {
   if (image && 'close' in image && typeof image.close === 'function') image.close()
 }
 
-function trimCache(): void {
+/** `keep` is the entry being returned to a caller; evicting it would discard its decode at once. */
+function trimCache(keep?: string): void {
   while (entries.size > MAX_STAMP_IMAGE_CACHE) {
-    const oldest = [...entries.entries()].find(([key]) => !activeVariantKeys.has(key))
+    const oldest = [...entries.entries()].find(
+      ([key]) => key !== keep && !activeVariantKeys.has(key)
+    )
     // The on-canvas working set is not disposable cache: evicting it would immediately start the
     // same decode again on the next layer paint. It may temporarily take the map above 64 entries.
     if (!oldest) return
@@ -84,7 +87,6 @@ function touch(key: string, entry: CachedStampImage): void {
 }
 
 function imageElementFromSvg(svg: string): Promise<HTMLImageElement> {
-  if (typeof Image === 'undefined') throw new Error('No image element decoder is available')
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image()
     image.onload = (): void => resolve(image)
@@ -94,35 +96,23 @@ function imageElementFromSvg(svg: string): Promise<HTMLImageElement> {
 }
 
 async function imageFromSvg(svg: string, size: number): Promise<CanvasImageSource> {
+  // Chromium, and therefore Electron, always rejects SVG blobs in createImageBitmap ("The source
+  // image could not be decoded"), which turned every icon stamp into a dashed box. With a DOM the
+  // SVG is decoded through an <img>; it stays vector, so it is also sharp at 125% and 150% scaling.
+  if (typeof Image !== 'undefined') return imageElementFromSvg(svg)
   if (typeof createImageBitmap === 'function') {
-    try {
-      return await createImageBitmap(new Blob([svg], { type: 'image/svg+xml' }), {
-        resizeWidth: size,
-        resizeHeight: size,
-        resizeQuality: 'high'
-      })
-    } catch (bitmapError: unknown) {
-      // Some Windows/Electron builds expose createImageBitmap but reject SVG blobs. The picker
-      // already proves Chromium can decode the same SVG through an <img>, so retry that path.
-      try {
-        return await imageElementFromSvg(svg)
-      } catch (imageError: unknown) {
-        const bitmapDetail =
-          bitmapError instanceof Error ? bitmapError.message : String(bitmapError)
-        const imageDetail = imageError instanceof Error ? imageError.message : String(imageError)
-        throw new Error(
-          `Bitmap decode failed (${bitmapDetail}); image decode failed (${imageDetail})`,
-          { cause: imageError }
-        )
-      }
-    }
+    return createImageBitmap(new Blob([svg], { type: 'image/svg+xml' }), {
+      resizeWidth: size,
+      resizeHeight: size,
+      resizeQuality: 'high'
+    })
   }
-  return imageElementFromSvg(svg)
+  throw new Error('No image decoder is available')
 }
 
 /**
- * Returns one lazily-created, recolored bitmap. The LRU holds at most 64 color/width variants;
- * 56px ImageBitmaps keep the worst-case decoded pixel memory below 1 MB.
+ * Returns one lazily-created, recolored image. The LRU holds at most 64 unused color/width
+ * variants; variants on the canvas or about to be placed are pinned separately.
  */
 export function stampImageEntry(
   id: string,
@@ -151,7 +141,7 @@ export function stampImageEntry(
     })
   }
   entries.set(key, entry)
-  trimCache()
+  trimCache(key)
   void load
     .then((source) => customizeStampSvg(source, color, width, size))
     .then((svg) => imageFromSvg(svg, size))
