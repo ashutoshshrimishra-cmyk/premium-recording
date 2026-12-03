@@ -89,6 +89,8 @@ export class ScreenRecorder {
   })
   private diagnosticsTimer?: ReturnType<typeof setInterval>
   private lastRealFps = 0
+  private frameMeasureStartedAt = 0
+  private frameProofLogged = false
   private micMuted = false
   private denoiseActive = true
   private removeMicListener?: () => void
@@ -117,6 +119,8 @@ export class ScreenRecorder {
     this.fileStarted = false
     this.sessionId = undefined
     this.lastRealFps = 0
+    this.frameMeasureStartedAt = 0
+    this.frameProofLogged = false
     this.captureKind = sourceKindOf(options.sourceId) ?? 'unknown'
     this.diagnostics = createEmptyDiagnostics({
       version: __APP_VERSION__,
@@ -780,6 +784,7 @@ export class ScreenRecorder {
     if (typeof video.requestVideoFrameCallback !== 'function') return
     const callback = (now: number): void => {
       if (this.stopped) return
+      if (this.frameMeasureStartedAt === 0) this.frameMeasureStartedAt = now
       this.frameTimes.push(now)
       this.frameTimes = this.frameTimes.filter((time) => now - time <= 1000)
       if (this.frameTimes.length >= 2) {
@@ -787,6 +792,12 @@ export class ScreenRecorder {
         const realFps = elapsed > 0 ? ((this.frameTimes.length - 1) * 1000) / elapsed : 0
         this.lastRealFps = realFps
         this.callbacks.onRealFps(realFps)
+        if (!this.frameProofLogged && now - this.frameMeasureStartedAt >= 5000) {
+          this.frameProofLogged = true
+          this.log(
+            `Capture performance: ${realFps.toFixed(1)} measured FPS, ${this.diagnostics.video.requestedFps} requested, overlay ${this.diagnostics.overlay.canvas}/${this.diagnostics.overlay.panel}`
+          )
+        }
       }
       video.requestVideoFrameCallback(callback)
     }

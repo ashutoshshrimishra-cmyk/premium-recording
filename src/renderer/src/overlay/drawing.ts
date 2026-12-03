@@ -1,7 +1,9 @@
 import { STAMP_SIZE, annotationBounds, type Annotation, type Point } from './annotationModel'
-import type { OverlayFontFamily } from '../../../shared/ipc-schemas'
+import type { OverlayFontFamily, SpotlightSettings } from '../../../shared/ipc-schemas'
 import { TEXT_FONT_FAMILY, fontStack } from './options'
 import { NIB_MIN_RATIO, nibPolygons, penStroke, smoothPoints } from './penStyles'
+import { stampImageEntry } from './stampImages'
+import { DEFAULT_SPOTLIGHT_SETTINGS, spotlightAperture } from './spotlight'
 
 export type DraftAnnotation = Omit<Annotation, 'id'>
 
@@ -62,6 +64,29 @@ export function measureText(
   const width = context.measureText(text).width
   context.restore()
   return width
+}
+
+/**
+ * An icon-pack stamp. While its image is still loading nothing is drawn: the canvas redraws when
+ * the load finishes (see onStampImageChange). An id outside the catalog, or an image that failed to
+ * load, gets a dashed outline so the stamp stays visible and can still be selected or erased.
+ */
+function drawAssetStamp(
+  context: CanvasRenderingContext2D,
+  id: string,
+  color: string,
+  width: number,
+  half: number
+): void {
+  const entry = stampImageEntry(id, color, width)
+  if (entry?.state === 'ready' && entry.image) {
+    context.drawImage(entry.image, -half, -half, STAMP_SIZE, STAMP_SIZE)
+    return
+  }
+  if (entry?.state === 'loading') return
+  context.setLineDash([6, 4])
+  context.lineWidth = 2
+  context.strokeRect(-half, -half, STAMP_SIZE, STAMP_SIZE)
 }
 
 function drawStamp(context: CanvasRenderingContext2D, annotation: DraftAnnotation): void {
@@ -187,6 +212,8 @@ function drawStamp(context: CanvasRenderingContext2D, annotation: DraftAnnotatio
       context.stroke()
       break
     }
+    default:
+      drawAssetStamp(context, String(annotation.stamp), annotation.color, annotation.width, half)
   }
 }
 
@@ -358,13 +385,13 @@ export function drawSelection(context: CanvasRenderingContext2D, annotation: Ann
   context.restore()
 }
 
-/** Dims the whole screen except a soft circle around the cursor. */
+/** Dims the whole screen except the configured aperture around the cursor. */
 export function drawSpotlight(
   context: CanvasRenderingContext2D,
   width: number,
   height: number,
   center: Point | undefined,
-  radius = 130
+  settings: SpotlightSettings = DEFAULT_SPOTLIGHT_SETTINGS
 ): void {
   context.save()
   context.fillStyle = 'rgb(0 0 0 / 62%)'
@@ -373,9 +400,22 @@ export function drawSpotlight(
     context.restore()
     return
   }
+
+  const aperture = spotlightAperture(width, height, center, settings)
   context.beginPath()
   context.rect(0, 0, width, height)
-  context.arc(center.x, center.y, radius, 0, Math.PI * 2, true)
+  if (aperture.shape === 'round') {
+    context.arc(center.x, center.y, aperture.radius, 0, Math.PI * 2, true)
+  } else if (aperture.shape === 'ellipse') {
+    context.ellipse(center.x, center.y, aperture.radiusX, aperture.radiusY, 0, 0, Math.PI * 2, true)
+  } else {
+    context.rect(
+      center.x - aperture.halfWidth,
+      center.y - aperture.halfHeight,
+      aperture.halfWidth * 2,
+      aperture.halfHeight * 2
+    )
+  }
   context.fill('evenodd')
   context.restore()
 }

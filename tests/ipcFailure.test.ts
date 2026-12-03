@@ -5,7 +5,7 @@ import {
   createIpcFailureLogger,
   describeIpcError
 } from '../src/main/ipc/ipcFailure'
-import { overlayCommandSchema, overlayStampSchema } from '../src/shared/ipc-schemas'
+import { overlayBuiltInStampSchema, overlayCommandSchema } from '../src/shared/ipc-schemas'
 
 describe('describeIpcError', () => {
   it('lists the failing field of a Zod error instead of dumping the issue JSON', () => {
@@ -36,7 +36,7 @@ describe('describeIpcError', () => {
   })
 
   it('accepts every stamp the schema knows', () => {
-    for (const stamp of overlayStampSchema.options) {
+    for (const stamp of overlayBuiltInStampSchema.options) {
       expect(overlayCommandSchema.safeParse({ type: 'stamp', stamp }).success).toBe(true)
     }
   })

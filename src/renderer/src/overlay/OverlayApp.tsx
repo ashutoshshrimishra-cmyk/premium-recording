@@ -12,10 +12,23 @@ import type {
   OverlayFontFamily,
   OverlayShape,
   OverlayStamp,
-  OverlayTool
+  OverlayTool,
+  SpotlightSettings
 } from '../../../shared/ipc-schemas'
-import { AnnotationStore, translateAnnotation, type Point } from './annotationModel'
+import {
+  AnnotationStore,
+  translateAnnotation,
+  type Annotation,
+  type Point
+} from './annotationModel'
 import { sameLayerKey, type LayerKey } from './layerCache'
+import {
+  onStampImageChange,
+  pendingStampImages,
+  preloadStampImage,
+  setActiveStampImageVariants,
+  waitForStampImages
+} from './stampImages'
 import {
   drawAnnotation,
   drawSelection,
@@ -46,6 +59,7 @@ import {
   DEFAULT_WIDTH
 } from './options'
 import { DEFAULT_PEN_TYPE, type PenType } from './penStyles'
+import { DEFAULT_SPOTLIGHT_SETTINGS } from './spotlight'
 import { overlayShellClass } from './hitSurface'
 import { createFirstUseLog } from './canvasDiagnostics'
 
@@ -72,16 +86,54 @@ const CURSORS: Record<CanvasTool, string> = {
   eraser: 'cell'
 }
 
+interface SelectedStamp {
+  stamp: OverlayStamp
+  color: string
+  width: number
+}
+
+const isAssetStamp = (stamp: unknown): stamp is string =>
+  typeof stamp === 'string' && (stamp.startsWith('icon:') || stamp.startsWith('annotation:'))
+
+/**
+ * Icon-pack variants to keep decoded: every committed stamp plus the selected one. Pinning the
+ * selection keeps its hover preview from being evicted and re-decoded every frame once more than
+ * 64 distinct stamps are on the canvas.
+ */
+function assetStampVariants(
+  items: readonly Annotation[],
+  selected?: SelectedStamp
+): Array<{
+  id: string
+  color: string
+  width: number
+}> {
+  const variants = items
+    .filter(
+      (item): item is Annotation & { tool: 'stamp'; stamp: string } =>
+        item.tool === 'stamp' && isAssetStamp(item.stamp)
+    )
+    .map((item) => ({ id: item.stamp, color: item.color, width: item.width }))
+  if (selected && isAssetStamp(selected.stamp)) {
+    variants.push({ id: selected.stamp, color: selected.color, width: selected.width })
+  }
+  return variants
+}
+
 /**
  * The annotation canvas. It is captured in the recording, so it contains only the drawings.
  * All controls live in the separate toolbar window and arrive here as commands.
  */
 const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const transientCanvasRef = useRef<HTMLCanvasElement>(null)
   const storeRef = useRef<AnnotationStore | null>(null)
   const draftRef = useRef<DraftAnnotation | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const layerRef = useRef<{ canvas: HTMLCanvasElement; key: LayerKey | null } | null>(null)
+  const presentedKeyRef = useRef<LayerKey | null>(null)
+  const incrementalPenIndexRef = useRef(0)
+  const incrementalPenActiveRef = useRef(false)
   const hoverRef = useRef<Point | undefined>(undefined)
   const activePointerRef = useRef<number | null>(null)
   const frameRef = useRef<number | null>(null)
@@ -104,6 +156,13 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
 
   if (storeRef.current === null) storeRef.current = new AnnotationStore()
 
+  useEffect(
+    () => () => {
+      setActiveStampImageVariants([])
+    },
+    []
+  )
+
   const [tool, setTool] = useState<CanvasTool>('draw')
   const [shape, setShape] = useState<OverlayShape>(DEFAULT_SHAPE)
   const [stamp, setStamp] = useState<OverlayStamp>(DEFAULT_STAMP)
@@ -112,6 +171,9 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE)
   const [fontFamily, setFontFamily] = useState<OverlayFontFamily>(DEFAULT_FONT_FAMILY)
   const [penType, setPenType] = useState<PenType>(DEFAULT_PEN_TYPE)
+  const [spotlightSettings, setSpotlightSettings] = useState<SpotlightSettings>(
+    DEFAULT_SPOTLIGHT_SETTINGS
+  )
   const [interactive, setInteractive] = useState(true)
   const [textEditor, setTextEditor] = useState<TextEditor | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -122,6 +184,12 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
   useEffect(() => {
     textSizeRef.current = { fontSize, color, fontFamily }
   }, [fontSize, color, fontFamily])
+
+  // Latest stamp selection for the Save PNG preparation, which outlives individual renders.
+  const selectedStampRef = useRef<SelectedStamp>({ stamp, color, width })
+  useEffect(() => {
+    selectedStampRef.current = { stamp, color, width }
+  }, [stamp, color, width])
 
   const scheduleDraw = useCallback((): void => {
     if (frameRef.current === null) {
@@ -301,13 +369,22 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         scheduleDraw()
       } else if (draftRef.current) {
         if (draftRef.current.tool === 'pen') {
-          const previous = draftRef.current.points[draftRef.current.points.length - 1]
-          if (Math.hypot(point.x - previous.x, point.y - previous.y) >= 1) {
-            draftRef.current.points.push(point)
+          const bounds = event.currentTarget.getBoundingClientRect()
+          const native = event.nativeEvent
+          const samples =
+            typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents() : [native]
+          for (const sample of samples) {
+            const next = { x: sample.clientX - bounds.left, y: sample.clientY - bounds.top }
+            const previous = draftRef.current.points[draftRef.current.points.length - 1]
+            // Ignore duplicate/sub-pixel samples. They amplify smoothing jitter and path work.
+            if (Math.hypot(next.x - previous.x, next.y - previous.y) >= 0.75) {
+              draftRef.current.points.push(next)
+            }
           }
         } else {
           draftRef.current.points[1] = point
         }
+        // Pointer events are batched into one paint per display frame.
         scheduleDraw()
       }
       event.preventDefault()
@@ -427,6 +504,122 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
     }
   }, [scheduleCursor])
 
+  // Image state changes invalidate the static layer. A scheduled zero is cancelled/rechecked when
+  // newer decode work starts, so an old acknowledgement cannot overtake a new stamp load.
+  useEffect(() => {
+    let reportFrame: number | null = null
+    let confirmFrame: number | null = null
+    let generation = 0
+    const cancelFrames = (): void => {
+      if (reportFrame !== null) cancelAnimationFrame(reportFrame)
+      if (confirmFrame !== null) cancelAnimationFrame(confirmFrame)
+      reportFrame = null
+      confirmFrame = null
+    }
+    const report = (): void => {
+      generation++
+      const expectedGeneration = generation
+      cancelFrames()
+      const pendingAssets = pendingStampImages()
+      if (pendingAssets > 0) {
+        void window.api.overlayReportRenderState({ pendingAssets }).catch(() => undefined)
+        return
+      }
+      reportFrame = requestAnimationFrame(() => {
+        reportFrame = null
+        confirmFrame = requestAnimationFrame(() => {
+          confirmFrame = null
+          if (generation !== expectedGeneration) return
+          const currentPending = pendingStampImages()
+          void window.api
+            .overlayReportRenderState({ pendingAssets: currentPending })
+            .catch(() => undefined)
+        })
+      })
+    }
+    const off = onStampImageChange(() => {
+      if (layerRef.current) layerRef.current.key = null
+      presentedKeyRef.current = null
+      scheduleDraw()
+      report()
+    })
+    report()
+    return () => {
+      off()
+      generation++
+      cancelFrames()
+    }
+  }, [scheduleDraw])
+
+  // Keep the selected variant warm. Cached variants still acknowledge the main-process PNG gate.
+  useEffect(() => {
+    let cancelled = false
+    let firstFrame: number | null = null
+    let secondFrame: number | null = null
+    void preloadStampImage(stamp, color, width).then(() => {
+      if (cancelled) return
+      scheduleDraw()
+      firstFrame = requestAnimationFrame(() => {
+        firstFrame = null
+        secondFrame = requestAnimationFrame(() => {
+          secondFrame = null
+          void window.api
+            .overlayReportRenderState({ pendingAssets: pendingStampImages() })
+            .catch(() => undefined)
+        })
+      })
+    })
+    return () => {
+      cancelled = true
+      if (firstFrame !== null) cancelAnimationFrame(firstFrame)
+      if (secondFrame !== null) cancelAnimationFrame(secondFrame)
+    }
+  }, [color, scheduleDraw, stamp, width])
+
+  // Save PNG asks for a fresh, request-scoped render. This closes races where undo/resize starts a
+  // lazy decode just before Save and an older zero-pending report reaches the main process later.
+  useEffect(() => {
+    let cancelled = false
+    let latestRequest = 0
+    const nextFrame = (): Promise<void> =>
+      new Promise((resolve) => requestAnimationFrame(() => resolve()))
+    const prepare = async (requestId: number): Promise<void> => {
+      while (!cancelled && latestRequest === requestId) {
+        const store = storeRef.current
+        const version = store?.version ?? 0
+        const variants = assetStampVariants(store?.items ?? [], selectedStampRef.current)
+        setActiveStampImageVariants(variants)
+        await Promise.all(
+          variants.map((variant) => preloadStampImage(variant.id, variant.color, variant.width))
+        )
+        await waitForStampImages()
+        if (cancelled || latestRequest !== requestId) return
+        if ((storeRef.current?.version ?? 0) !== version || pendingStampImages() > 0) continue
+
+        if (layerRef.current) layerRef.current.key = null
+        presentedKeyRef.current = null
+        scheduleDraw()
+        await nextFrame()
+        await nextFrame()
+        if (cancelled || latestRequest !== requestId) return
+        if ((storeRef.current?.version ?? 0) !== version || pendingStampImages() > 0) continue
+
+        await window.api
+          .overlayReportRenderState({ pendingAssets: 0, requestId })
+          .catch(() => undefined)
+        return
+      }
+    }
+    const off = window.api.onOverlayRenderRequested((requestId) => {
+      latestRequest = requestId
+      void prepare(requestId)
+    })
+    return () => {
+      cancelled = true
+      off()
+    }
+  }, [scheduleDraw])
+
   // Commands from the toolbar window.
   useEffect(() => {
     return window.api.onOverlayCommand((command: OverlayCommand) => {
@@ -457,6 +650,9 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
           break
         case 'fontFamily':
           setFontFamily(command.fontFamily)
+          break
+        case 'spotlightSettings':
+          setSpotlightSettings(command.settings)
           break
         case 'undo':
           closeTextEditor(true)
@@ -540,25 +736,29 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
     const drawFrame = (): void => {
       frameRef.current = null
       const canvas = canvasRef.current
+      const transientCanvas = transientCanvasRef.current
       const context = canvas?.getContext('2d')
-      if (!canvas || !context) return
+      const transient = transientCanvas?.getContext('2d')
+      if (!canvas || !transientCanvas || !context || !transient) return
 
       const bounds = canvas.getBoundingClientRect()
       const ratio = Math.max(1, window.devicePixelRatio || 1)
       const pixelWidth = Math.max(1, Math.round(bounds.width * ratio))
       const pixelHeight = Math.max(1, Math.round(bounds.height * ratio))
-      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
-        canvas.width = pixelWidth
-        canvas.height = pixelHeight
+      for (const target of [canvas, transientCanvas]) {
+        if (target.width !== pixelWidth || target.height !== pixelHeight) {
+          target.width = pixelWidth
+          target.height = pixelHeight
+          presentedKeyRef.current = null
+          incrementalPenActiveRef.current = false
+        }
       }
 
       const store = storeRef.current
       const items = store?.items ?? []
+      setActiveStampImageVariants(assetStampVariants(items, { stamp, color, width }))
       const drag = dragRef.current
       const draggedId = drag && items.some((a) => a.id === drag.id) ? drag.id : null
-
-      // Committed annotations (minus the dragged one) are cached in an
-      // offscreen layer and re-rendered only when the cache key changes.
       const layer = (layerRef.current ??= {
         canvas: document.createElement('canvas'),
         key: null
@@ -570,6 +770,9 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         ratio,
         draggedId
       }
+
+      // The expensive committed layer is rebuilt and copied only after an actual store/image/size
+      // change. Pointer moves paint solely on the transparent transient canvas above it.
       if (!sameLayerKey(layer.key, key)) {
         if (layer.canvas.width !== pixelWidth || layer.canvas.height !== pixelHeight) {
           layer.canvas.width = pixelWidth
@@ -584,42 +787,77 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
             if (annotation.id !== draggedId) drawAnnotation(layerContext, annotation)
           }
           layer.key = key
+          presentedKeyRef.current = null
         }
       }
+      if (!sameLayerKey(presentedKeyRef.current, key)) {
+        context.setTransform(1, 0, 0, 1, 0, 0)
+        context.clearRect(0, 0, pixelWidth, pixelHeight)
+        context.drawImage(layer.canvas, 0, 0)
+        presentedKeyRef.current = key
+      }
 
-      context.setTransform(1, 0, 0, 1, 0, 0)
-      context.clearRect(0, 0, pixelWidth, pixelHeight)
-      context.drawImage(layer.canvas, 0, 0)
-      context.setTransform(ratio, 0, 0, ratio, 0, 0)
+      const draft = draftRef.current
+      const incrementalBallpoint =
+        draft?.tool === 'pen' && (!draft.penType || draft.penType === 'ballpoint')
+      if (incrementalBallpoint && draft) {
+        if (!incrementalPenActiveRef.current) {
+          transient.setTransform(1, 0, 0, 1, 0, 0)
+          transient.clearRect(0, 0, pixelWidth, pixelHeight)
+          incrementalPenIndexRef.current = 0
+          incrementalPenActiveRef.current = true
+        }
+        const from = Math.max(0, incrementalPenIndexRef.current - 1)
+        const points = draft.points.slice(from)
+        if (points.length > 0) {
+          transient.setTransform(ratio, 0, 0, ratio, 0, 0)
+          drawAnnotation(transient, { ...draft, points })
+          incrementalPenIndexRef.current = draft.points.length
+        }
+        return
+      }
+
+      incrementalPenActiveRef.current = false
+      incrementalPenIndexRef.current = 0
+      transient.setTransform(1, 0, 0, 1, 0, 0)
+      transient.clearRect(0, 0, pixelWidth, pixelHeight)
+      transient.setTransform(ratio, 0, 0, ratio, 0, 0)
 
       for (const annotation of items) {
         const shown =
           draggedId !== null && drag && drag.id === annotation.id
             ? translateAnnotation(annotation, drag.dx, drag.dy)
             : annotation
-        if (annotation.id === draggedId) drawAnnotation(context, shown)
-        if (annotation.id === selectedId && tool === 'select') drawSelection(context, shown)
+        if (annotation.id === draggedId) drawAnnotation(transient, shown)
+        if (annotation.id === selectedId && tool === 'select') drawSelection(transient, shown)
       }
-      if (draftRef.current) drawAnnotation(context, draftRef.current)
+      if (draft) drawAnnotation(transient, draft)
 
       if (interactive && tool === 'spotlight') {
-        drawSpotlight(context, bounds.width, bounds.height, hoverRef.current)
+        drawSpotlight(transient, bounds.width, bounds.height, hoverRef.current, spotlightSettings)
       }
       if (interactive && tool === 'stamp' && hoverRef.current) {
-        context.save()
-        context.globalAlpha = 0.5
-        drawAnnotation(context, { tool: 'stamp', stamp, color, width, points: [hoverRef.current] })
-        context.restore()
+        transient.save()
+        transient.globalAlpha = 0.5
+        drawAnnotation(transient, {
+          tool: 'stamp',
+          stamp,
+          color,
+          width,
+          points: [hoverRef.current]
+        })
+        transient.restore()
       }
     }
 
     drawFrameRef.current = drawFrame
     const handleResize = (): void => {
+      presentedKeyRef.current = null
+      incrementalPenActiveRef.current = false
       scheduleDraw()
       scheduleCursor()
     }
     window.addEventListener('resize', handleResize)
-    // A display scale change does not always resize the window, so watch the pixel ratio too.
     let ratioQuery: MediaQueryList | undefined
     const watchRatio = (): void => {
       ratioQuery?.removeEventListener('change', handleRatio)
@@ -640,12 +878,23 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
       frameRef.current = null
       drawFrameRef.current = () => undefined
     }
-  }, [color, interactive, revision, scheduleCursor, scheduleDraw, selectedId, stamp, tool, width])
+  }, [
+    color,
+    interactive,
+    revision,
+    scheduleCursor,
+    scheduleDraw,
+    selectedId,
+    spotlightSettings,
+    stamp,
+    tool,
+    width
+  ])
 
   useEffect(() => {
     logFirstUse(
       'ready',
-      `ready, ${window.innerWidth}x${window.innerHeight} at scale ${window.devicePixelRatio}`
+      `ready, ${window.innerWidth}x${window.innerHeight} at scale ${window.devicePixelRatio}; transient rAF layer and coalesced pen samples active`
     )
   }, [logFirstUse])
 
@@ -678,10 +927,11 @@ const OverlayApp = memo(function OverlayApp(): React.JSX.Element {
         onPointerCancel={(event) => finishPointer(event, false)}
         onPointerLeave={() => {
           hoverRef.current = undefined
-          if (tool === 'stamp') scheduleDraw()
+          if (tool === 'stamp' || tool === 'spotlight') scheduleDraw()
         }}
         onLostPointerCapture={handleLostPointerCapture}
       />
+      <canvas ref={transientCanvasRef} className="overlay-transient-layer" aria-hidden="true" />
       {textEditor && (
         <input
           ref={textInputRef}

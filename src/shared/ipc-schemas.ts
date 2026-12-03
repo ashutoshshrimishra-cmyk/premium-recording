@@ -217,7 +217,8 @@ export const overlayShapeSchema = z.enum([
   'roundRect',
   'ellipse'
 ])
-export const overlayStampSchema = z.enum([
+/** Stamps drawn in code. */
+export const overlayBuiltInStampSchema = z.enum([
   'check',
   'cross',
   'star',
@@ -229,10 +230,23 @@ export const overlayStampSchema = z.enum([
   'flag',
   'smiley'
 ])
+/** Stamps from the bundled icon packs, for example "icon:001_document" or "annotation:A001_arrow-right". */
+export const overlayAssetStampSchema = z
+  .string()
+  .max(80)
+  .regex(/^(icon|annotation):[A-Za-z0-9_-]+$/)
+export const overlayStampSchema = z.union([overlayBuiltInStampSchema, overlayAssetStampSchema])
 /** Freehand pen styles. 'ballpoint' is the original pen. */
 export const overlayPenTypeSchema = z.enum(['ballpoint', 'nib', 'gel', 'marker', 'highlighter'])
 /** Text annotation fonts. 'segoeUI' is the original font. */
 export const overlayFontFamilySchema = z.enum(['segoeUI', 'segoePrint', 'calibri', 'georgia'])
+
+export const overlaySpotlightShapeSchema = z.enum(['round', 'ellipse', 'rectangle'])
+export const spotlightSettingsSchema = z.object({
+  shape: overlaySpotlightShapeSchema,
+  /** Normalized aperture size: 0 is a small point and 100 covers the full window. */
+  size: z.number().int().min(0).max(100)
+})
 
 export const cursorEffectSettingsSchema = z.object({
   highlight: z.boolean(),
@@ -266,6 +280,7 @@ export const overlayCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fontSize'), fontSize: z.number().int().min(8).max(200) }),
   z.object({ type: z.literal('penType'), penType: overlayPenTypeSchema }),
   z.object({ type: z.literal('fontFamily'), fontFamily: overlayFontFamilySchema }),
+  z.object({ type: z.literal('spotlightSettings'), settings: spotlightSettingsSchema }),
   z.object({ type: z.literal('undo') }),
   z.object({ type: z.literal('redo') }),
   z.object({ type: z.literal('clear') }),
@@ -280,6 +295,15 @@ export const overlayHistoryStateSchema = z.object({
   hasAnnotations: z.boolean()
 })
 export const overlayReportHistoryOutputSchema = z.boolean()
+
+/** Asset decode work that must finish before the desktop capturer takes a PNG. */
+export const overlayRenderRequestIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
+export const overlayRenderStateSchema = z.object({
+  pendingAssets: z.number().int().min(0).max(1000),
+  /** Present only for a fresh-render request made immediately before Save PNG. */
+  requestId: overlayRenderRequestIdSchema.optional()
+})
+export const overlayReportRenderStateOutputSchema = z.boolean()
 
 export const overlaySaveScreenshotInputSchema = z.void()
 export const overlaySaveScreenshotOutputSchema = z.object({ filePath: pathString })
@@ -367,12 +391,16 @@ export type OverlayRequestStopOutput = z.infer<typeof overlayRequestStopOutputSc
 export type OverlayTool = z.infer<typeof overlayToolSchema>
 export type OverlayShape = z.infer<typeof overlayShapeSchema>
 export type OverlayStamp = z.infer<typeof overlayStampSchema>
+export type OverlayBuiltInStamp = z.infer<typeof overlayBuiltInStampSchema>
 export type OverlayPenType = z.infer<typeof overlayPenTypeSchema>
 export type OverlayFontFamily = z.infer<typeof overlayFontFamilySchema>
+export type OverlaySpotlightShape = z.infer<typeof overlaySpotlightShapeSchema>
+export type SpotlightSettings = z.infer<typeof spotlightSettingsSchema>
 export type OverlayCursor = z.infer<typeof overlayCursorSchema>
 export type OverlayClick = z.infer<typeof overlayClickSchema>
 export type OverlayCommand = z.infer<typeof overlayCommandSchema>
 export type OverlayHistoryState = z.infer<typeof overlayHistoryStateSchema>
+export type OverlayRenderState = z.infer<typeof overlayRenderStateSchema>
 export type MicCommand = z.infer<typeof micCommandSchema>
 export type MicState = z.infer<typeof micStateSchema>
 export type PanelDock = z.infer<typeof panelDockSchema>

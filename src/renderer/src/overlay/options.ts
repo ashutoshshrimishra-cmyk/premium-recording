@@ -1,4 +1,5 @@
 import type {
+  OverlayBuiltInStamp,
   OverlayFontFamily,
   OverlayPenType,
   OverlayShape,
@@ -15,7 +16,7 @@ export const FONT_SIZES: ReadonlyArray<{ size: number; label: string }> = [
 ]
 
 /** Stamps offered by the Stamp tool, in picker order. The panel shows icons only; the label is the tooltip. */
-export const STAMPS: ReadonlyArray<{ stamp: OverlayStamp; label: string }> = [
+export const STAMPS: ReadonlyArray<{ stamp: OverlayBuiltInStamp; label: string }> = [
   { stamp: 'check', label: 'Check' },
   { stamp: 'cross', label: 'Cross' },
   { stamp: 'star', label: 'Star' },

@@ -10,7 +10,7 @@ import {
 import { drawAnnotation } from '../src/renderer/src/overlay/drawing'
 import { STAMPS } from '../src/renderer/src/overlay/options'
 import { sameLayerKey } from '../src/renderer/src/overlay/layerCache'
-import { overlayCommandSchema, overlayStampSchema } from '../src/shared/ipc-schemas'
+import { overlayBuiltInStampSchema, overlayCommandSchema } from '../src/shared/ipc-schemas'
 
 const OLD_STAMPS = ['check', 'cross', 'star', 'heart', 'question', 'arrow'] as const
 const NEW_STAMPS = ['exclamation', 'lightning', 'flag', 'smiley'] as const
@@ -18,7 +18,7 @@ const ALL = [...OLD_STAMPS, ...NEW_STAMPS]
 
 describe('stamp names', () => {
   it('keeps the original six and adds the four new ones', () => {
-    expect([...overlayStampSchema.options]).toEqual(ALL)
+    expect([...overlayBuiltInStampSchema.options]).toEqual(ALL)
   })
 
   it.each(ALL)('accepts the %s stamp as a panel command', (stamp) => {

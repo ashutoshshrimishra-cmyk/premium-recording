@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
   Brush,
@@ -48,17 +48,20 @@ import type {
   OverlayCommand,
   OverlayFontFamily,
   OverlayHistoryState,
+  OverlayBuiltInStamp,
   OverlayPenType,
   OverlayShape,
+  OverlaySpotlightShape,
   OverlayStamp,
   OverlayTool,
   PanelDock,
   PanelLayout,
-  PanelRoundSide
+  PanelRoundSide,
+  SpotlightSettings
 } from '../../../shared/ipc-schemas'
 import { showShortcut } from '../app/platform'
 import { DEFAULT_SHORTCUTS } from '../../../shared/shortcuts'
-import { cursorEffectSettingsSchema } from '../../../shared/ipc-schemas'
+import { cursorEffectSettingsSchema, spotlightSettingsSchema } from '../../../shared/ipc-schemas'
 import { defaultCursorEffect, type CursorEffectSettings } from '../overlay/cursorEffect'
 import {
   COLORS,
@@ -76,7 +79,15 @@ import {
   fontStack
 } from '../overlay/options'
 import { DEFAULT_PEN_TYPE } from '../overlay/penStyles'
+import {
+  DEFAULT_SPOTLIGHT_SETTINGS,
+  SPOTLIGHT_SHAPES,
+  SPOTLIGHT_SIZE_PRESETS
+} from '../overlay/spotlight'
 import { PenPreview } from './PenPreview'
+import { STAMP_ASSETS } from '../assets/stamps'
+import { addRecentStamp, stampGroupOf, stampSearchResults, type StampGroup } from './stampSearch'
+import { VirtualStampGrid } from './VirtualStampGrid'
 import { RoundMenu, type RoundSegmentItem } from './RoundMenu'
 import { useRoundCollapse } from './useRoundCollapse'
 import { shouldExpandForMessage } from './roundCollapse'
@@ -86,6 +97,7 @@ import type { RoundSegment } from './roundGeometry'
 type Panel = 'tool' | 'format' | 'mic' | 'cursor'
 
 const CURSOR_STORAGE_KEY = 'premium-recording.cursorEffect'
+const SPOTLIGHT_STORAGE_KEY = 'premium-recording.spotlight'
 
 function loadCursorEffect(): CursorEffectSettings {
   try {
@@ -98,6 +110,20 @@ function loadCursorEffect(): CursorEffectSettings {
     return parsed.success ? parsed.data : defaultCursorEffect
   } catch {
     return defaultCursorEffect
+  }
+}
+
+function loadSpotlightSettings(): SpotlightSettings {
+  try {
+    const raw = window.localStorage.getItem(SPOTLIGHT_STORAGE_KEY)
+    if (!raw) return DEFAULT_SPOTLIGHT_SETTINGS
+    const parsed = spotlightSettingsSchema.safeParse({
+      ...DEFAULT_SPOTLIGHT_SETTINGS,
+      ...(JSON.parse(raw) as object)
+    })
+    return parsed.success ? parsed.data : DEFAULT_SPOTLIGHT_SETTINGS
+  } catch {
+    return DEFAULT_SPOTLIGHT_SETTINGS
   }
 }
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed'
@@ -130,7 +156,7 @@ const PEN_TYPE_ICONS: Record<OverlayPenType, LucideIcon> = {
   highlighter: Highlighter
 }
 
-const STAMP_ICONS: Record<OverlayStamp, LucideIcon> = {
+const STAMP_ICONS: Record<OverlayBuiltInStamp, LucideIcon> = {
   check: Check,
   cross: X,
   star: Star,
@@ -195,6 +221,177 @@ function ToolButton(props: {
   )
 }
 
+const STAMP_GROUPS: ReadonlyArray<{ key: StampGroup; label: string }> = [
+  { key: 'basic', label: 'Basic' },
+  { key: 'icon', label: 'Icons' },
+  { key: 'annotation', label: 'Annotation' }
+]
+
+const RECENT_STAMPS_KEY = 'premium-recording.recentStamps'
+
+function loadRecentStamps(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(RECENT_STAMPS_KEY) ?? '[]')
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string').slice(0, 16)
+      : []
+  } catch {
+    return []
+  }
+}
+
+/** Stamp tool options: built-ins plus two lazy, searchable and virtualized SVG packs. */
+function StampPicker(props: {
+  stamp: OverlayStamp
+  color: string
+  width: number
+  horizontal: boolean
+  onChoose: (next: OverlayStamp) => void
+}): React.JSX.Element {
+  const [group, setGroup] = useState<StampGroup>(() => stampGroupOf(props.stamp))
+  const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [recent, setRecent] = useState(loadRecentStamps)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const shortcutsSuspendedRef = useRef(false)
+  const chooseRef = useRef(props.onChoose)
+  useEffect(() => {
+    chooseRef.current = props.onChoose
+  })
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query), 150)
+    return () => clearTimeout(timer)
+  }, [query])
+  const suspendSearchShortcuts = useCallback((suspended: boolean): void => {
+    if (shortcutsSuspendedRef.current === suspended) return
+    shortcutsSuspendedRef.current = suspended
+    void window.api.shortcutsSuspend(suspended).catch(() => undefined)
+  }, [])
+  useEffect(
+    () => () => {
+      if (shortcutsSuspendedRef.current) suspendSearchShortcuts(false)
+    },
+    [suspendSearchShortcuts]
+  )
+
+  const choose = useCallback((id: string): void => {
+    setRecent((current) => {
+      const next = addRecentStamp(current, id)
+      try {
+        window.localStorage.setItem(RECENT_STAMPS_KEY, JSON.stringify(next))
+      } catch {
+        // Recent ordering is optional.
+      }
+      return next
+    })
+    chooseRef.current(id)
+  }, [])
+  const items = useMemo(() => {
+    if (group === 'basic') return []
+    return stampSearchResults(STAMP_ASSETS, group, debouncedQuery, recent)
+  }, [debouncedQuery, group, recent])
+  // Enter must use what is visibly typed, not the result from 150 ms ago.
+  const firstImmediateItem = useMemo(() => {
+    if (group === 'basic') return undefined
+    return stampSearchResults(STAMP_ASSETS, group, query, recent)[0]
+  }, [group, query, recent])
+
+  return (
+    <div className="tb-stamps">
+      <div className="tb-stamps__bar" role="group" aria-label="Stamp type">
+        {STAMP_GROUPS.map(({ key, label }) => (
+          <button
+            key={key}
+            type="button"
+            className="tb-chip"
+            aria-pressed={group === key}
+            onClick={() => {
+              setGroup(key)
+              if (key !== 'basic') requestAnimationFrame(() => searchRef.current?.focus())
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {group === 'basic' ? (
+        <div className="tb-group tb-group--stamps tb-stamps__basic" role="group" aria-label="Stamp">
+          {STAMPS.map(({ stamp: item, label }) => {
+            const Icon = STAMP_ICONS[item]
+            return (
+              <button
+                key={item}
+                type="button"
+                className="tb-chip tb-chip--icon"
+                aria-pressed={props.stamp === item}
+                aria-label={label}
+                title={label}
+                onClick={() => props.onChoose(item)}
+              >
+                <Icon size={17} />
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <>
+          <div className="tb-stamps__search-wrap">
+            <input
+              ref={searchRef}
+              type="search"
+              className="tb-stamps__search"
+              aria-label="Search stamps"
+              placeholder="Search name or category"
+              value={query}
+              onFocus={() => suspendSearchShortcuts(true)}
+              onBlur={() => suspendSearchShortcuts(false)}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (query !== '') setQuery('')
+                  else event.currentTarget.blur()
+                } else if (event.key === 'Enter' && firstImmediateItem) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  choose(firstImmediateItem.id)
+                }
+              }}
+            />
+            {query !== '' && (
+              <button
+                type="button"
+                className="tb-stamps__clear"
+                aria-label="Clear stamp search"
+                title="Clear search"
+                onClick={() => {
+                  setQuery('')
+                  searchRef.current?.focus()
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          {items.length > 0 ? (
+            <VirtualStampGrid
+              assets={items}
+              selected={props.stamp}
+              color={props.color}
+              width={props.width}
+              horizontal={props.horizontal}
+              onChoose={choose}
+            />
+          ) : (
+            <p className="tb-hint tb-stamps__empty">No matching stamps</p>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
 function ChipButton(props: {
   label: string
   icon?: ReactNode
@@ -247,6 +444,8 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
   const roundCollapse = useRoundCollapse(applyLayout)
   const [mic, setMic] = useState<MicState>(INITIAL_MIC)
   const [cursorEffect, setCursorEffect] = useState<CursorEffectSettings>(loadCursorEffect)
+  const [spotlightSettings, setSpotlightSettings] =
+    useState<SpotlightSettings>(loadSpotlightSettings)
   const [shortcuts, setShortcuts] = useState(DEFAULT_SHORTCUTS)
   const vertical = dock === 'left' || dock === 'right'
   const round = dock === 'round'
@@ -317,8 +516,27 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     }
   }, [cursorEffect])
 
+  useEffect(() => {
+    window.api
+      .overlaySendCommand({ type: 'spotlightSettings', settings: spotlightSettings })
+      .catch((error: unknown) => console.error('Spotlight settings command failed', error))
+    try {
+      window.localStorage.setItem(SPOTLIGHT_STORAGE_KEY, JSON.stringify(spotlightSettings))
+    } catch {
+      // Persistence is optional.
+    }
+  }, [spotlightSettings])
+
   const toggleCursor = (key: 'highlight' | 'ripple' | 'drawPointer'): void => {
     setCursorEffect((current) => ({ ...current, [key]: !current[key] }))
+  }
+
+  const chooseSpotlightShape = (shape: OverlaySpotlightShape): void => {
+    setSpotlightSettings((current) => ({ ...current, shape }))
+  }
+
+  const chooseSpotlightSize = (size: number): void => {
+    setSpotlightSettings((current) => ({ ...current, size }))
   }
 
   const chooseTool = (next: OverlayTool): void => {
@@ -327,7 +545,8 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     setTool(next)
     if (next !== 'mouse') lastDrawingTool.current = next
     // Tools with options open the round panel's popover right away.
-    if (next === 'draw' || next === 'text' || next === 'stamp') setRoundOpen(true)
+    if (next === 'draw' || next === 'text' || next === 'stamp' || next === 'spotlight')
+      setRoundOpen(true)
     send({ type: 'tool', tool: next })
   }
 
@@ -351,16 +570,19 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
   }
 
   const chooseStamp = (next: OverlayStamp): void => {
+    if (next === stamp) return
     setStamp(next)
     send({ type: 'stamp', stamp: next })
   }
 
   const chooseColor = (next: string): void => {
+    if (next === color) return
     setColor(next)
     send({ type: 'color', color: next })
   }
 
   const chooseWidth = (next: number): void => {
+    if (next === width) return
     setWidth(next)
     send({ type: 'width', width: next })
   }
@@ -624,12 +846,68 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     </div>
   )
 
+  const spotlightOptions = (
+    <div className="tb-spotlight" role="group" aria-label="Spotlight settings">
+      <div className="tb-group" role="group" aria-label="Spotlight shape">
+        {SPOTLIGHT_SHAPES.map(({ shape: item, label }) => (
+          <ChipButton
+            key={item}
+            label={label}
+            icon={
+              item === 'round' ? (
+                <Circle size={15} />
+              ) : item === 'ellipse' ? (
+                <Circle size={15} style={{ transform: 'scaleX(1.35)' }} />
+              ) : (
+                <RectangleHorizontal size={15} />
+              )
+            }
+            pressed={spotlightSettings.shape === item}
+            onClick={() => chooseSpotlightShape(item)}
+          />
+        ))}
+      </div>
+      <label className="tb-spotlight__size">
+        <span>Size</span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={spotlightSettings.size}
+          aria-label="Spotlight size from point to full window"
+          onChange={(event) => chooseSpotlightSize(Number(event.target.value))}
+        />
+        <output>{spotlightSettings.size}%</output>
+      </label>
+      <div
+        className="tb-group tb-spotlight__presets"
+        role="group"
+        aria-label="Spotlight size preset"
+      >
+        {SPOTLIGHT_SIZE_PRESETS.map(({ label, size }) => (
+          <button
+            key={label}
+            type="button"
+            className="tb-chip tb-chip--compact"
+            aria-pressed={spotlightSettings.size === size}
+            title={`${label} spotlight size`}
+            onClick={() => chooseSpotlightSize(size)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+
   const needsOptions =
     message !== '' ||
     panel === 'format' ||
     panel === 'cursor' ||
     panel === 'mic' ||
-    (panel === 'tool' && (tool === 'draw' || tool === 'stamp' || tool === 'text'))
+    (panel === 'tool' &&
+      (tool === 'draw' || tool === 'stamp' || tool === 'text' || tool === 'spotlight'))
   // Horizontal docks get an extra row with the pen controls while Draw is selected.
   const penRow = !vertical && panel === 'tool' && tool === 'draw'
   // The round panel opens its popover on demand (hub button, tools with options, messages).
@@ -674,6 +952,8 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     options = micOptions
   } else if (panel === 'cursor') {
     options = cursorOptions
+  } else if (tool === 'spotlight') {
+    options = spotlightOptions
   } else if (tool === 'draw') {
     const shapes = (
       <div className="tb-group" role="group" aria-label="Drawing shape">
@@ -709,24 +989,13 @@ const ToolbarApp = memo(function ToolbarApp(): React.JSX.Element {
     )
   } else if (tool === 'stamp') {
     options = (
-      <div className="tb-group tb-group--stamps" role="group" aria-label="Stamp">
-        {STAMPS.map(({ stamp: item, label }) => {
-          const Icon = STAMP_ICONS[item]
-          return (
-            <button
-              key={item}
-              type="button"
-              className="tb-chip tb-chip--icon"
-              aria-pressed={stamp === item}
-              aria-label={label}
-              title={label}
-              onClick={() => chooseStamp(item)}
-            >
-              <Icon size={17} />
-            </button>
-          )
-        })}
-      </div>
+      <StampPicker
+        stamp={stamp}
+        color={color}
+        width={width}
+        horizontal={!vertical && !round}
+        onChoose={chooseStamp}
+      />
     )
   } else {
     const hints: Record<OverlayTool, string> = {

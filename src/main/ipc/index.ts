@@ -47,6 +47,8 @@ import {
   overlayCommandOutputSchema,
   overlayHistoryStateSchema,
   overlayReportHistoryOutputSchema,
+  overlayRenderStateSchema,
+  overlayReportRenderStateOutputSchema,
   overlaySaveScreenshotInputSchema,
   overlaySaveScreenshotOutputSchema,
   micCommandSchema,
@@ -127,6 +129,7 @@ import {
   forwardMicCommand,
   forwardMicState,
   forwardOverlayHistory,
+  reportOverlayRenderState,
   getPanelLayout,
   isRecordingOwnerSender,
   raiseAnnotationPanel,
@@ -229,6 +232,7 @@ export function registerIpc(): void {
     defaults: settingsDefaults
   })
   let activeSession: ActiveRecordingSession | undefined
+  const watchedShortcutOwners = new Set<number>()
 
   ipcMain.handle(IPC_CHANNELS.getSources, async (event, input: unknown) => {
     validateSender(event)
@@ -401,7 +405,15 @@ export function registerIpc(): void {
   ipcMain.handle(IPC_CHANNELS.shortcutsSuspend, (event, input: unknown) => {
     validateSender(event)
     const { suspended } = shortcutsSuspendInputSchema.parse(input)
-    suspendShortcuts(suspended)
+    const ownerId = event.sender.id
+    if (suspended && !watchedShortcutOwners.has(ownerId)) {
+      watchedShortcutOwners.add(ownerId)
+      event.sender.once('destroyed', () => {
+        watchedShortcutOwners.delete(ownerId)
+        suspendShortcuts(ownerId, false)
+      })
+    }
+    suspendShortcuts(ownerId, suspended)
     return shortcutsSuspendOutputSchema.parse(true)
   })
 
@@ -741,6 +753,15 @@ export function registerIpc(): void {
     }
     const state = overlayHistoryStateSchema.parse(input)
     return overlayReportHistoryOutputSchema.parse(forwardOverlayHistory(state))
+  })
+
+  handleLogged(IPC_CHANNELS.overlayReportRenderState, (event, input: unknown) => {
+    validateSender(event)
+    if (!isAnnotationCanvasSender(event.sender.id)) {
+      throw new Error('Only the annotation canvas can report render state')
+    }
+    const state = overlayRenderStateSchema.parse(input)
+    return overlayReportRenderStateOutputSchema.parse(reportOverlayRenderState(state))
   })
 
   handleLogged(IPC_CHANNELS.overlaySaveScreenshot, async (event, input: unknown) => {

@@ -199,7 +199,8 @@ html.overlay-view #root {
   background: rgb(0 0 0 / 1%);
 }
 
-.overlay-cursor-layer {
+.overlay-cursor-layer,
+.overlay-transient-layer {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -416,6 +417,156 @@ html.toolbar-view #root {
 /* Docked at a side and in the round popover the stamps wrap into two rows of five. */
 .tb-options--side .tb-group--stamps {
   max-width: 174px;
+}
+
+/* Stamp picker: metadata is cheap; only visible virtual cells load their SVG module. */
+.tb-stamps {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tb-stamps__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tb-stamps__search-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.tb-stamps__search {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 32px 0 10px;
+  border: 1px solid var(--tb-border);
+  border-radius: 8px;
+  background: var(--tb-chip-bg);
+  color: var(--tb-text-strong);
+  font-size: 12.5px;
+}
+
+.tb-stamps__search:focus-visible {
+  outline: 2px solid var(--tb-focus);
+  outline-offset: 1px;
+}
+
+.tb-stamps__clear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tb-chip-text);
+}
+
+.tb-stamps__clear:hover {
+  background: var(--tb-chip-hover);
+}
+
+.tb-stamps__grid {
+  position: relative;
+  height: clamp(40px, calc(100vh - 150px), 220px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  contain: strict;
+}
+
+.tb-stamps__virtual {
+  position: relative;
+}
+
+.tb-stamp {
+  position: absolute;
+  display: flex;
+  width: 36px;
+  height: 36px;
+  margin: 2px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  will-change: transform;
+}
+
+.tb-stamp:hover {
+  background: var(--tb-chip-hover);
+}
+
+.tb-stamp[aria-pressed='true'] {
+  border-color: var(--tb-accent);
+  background: var(--tb-pressed);
+}
+
+.tb-stamp img {
+  pointer-events: none;
+}
+
+.tb-stamp__loading {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--tb-border);
+  border-top-color: var(--tb-accent);
+  border-radius: 50%;
+}
+
+.tb-stamps__empty {
+  padding: 8px 2px;
+}
+
+/* The round popover is 288px tall and holds the layout buttons too. */
+.tb-round-pop .tb-stamps__grid {
+  height: clamp(40px, calc(100vh - 168px), 120px);
+}
+
+/* Top and bottom docks use one horizontal virtual strip. */
+.tb-options:not(.tb-options--side) .tb-stamps {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.tb-options:not(.tb-options--side) .tb-stamps__bar {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.tb-options:not(.tb-options--side) .tb-stamps__search-wrap {
+  width: 160px;
+  flex: none;
+}
+
+.tb-options:not(.tb-options--side) .tb-stamps__basic {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.tb-options:not(.tb-options--side) .tb-stamps__grid {
+  width: auto;
+  min-width: 80px;
+  max-width: 960px;
+  height: 40px;
+  flex: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .tb-chip:hover {
@@ -659,6 +810,72 @@ html.toolbar-view #root {
   max-width: 100%;
   border-radius: 2px;
   background: var(--tb-level);
+}
+
+.tb-spotlight {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+}
+
+/* The slider is the only part that shrinks, so the shape and Low/Default/High chips never clip. */
+.tb-spotlight__size {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--tb-chip-text);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.tb-spotlight__size input {
+  width: 0;
+  min-width: 72px;
+  max-width: 280px;
+  flex: 1 1 160px;
+  accent-color: var(--tb-accent);
+}
+
+.tb-spotlight__size output {
+  width: 36px;
+  flex: none;
+  color: var(--tb-text-strong);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Side and round panels stack the controls at the top instead of stretching them apart. */
+.tb-options--side .tb-spotlight {
+  width: 100%;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.tb-options--side .tb-spotlight__size {
+  width: 100%;
+  flex: none;
+}
+
+.tb-options--side .tb-spotlight__size input {
+  max-width: none;
+}
+
+/* Narrow top/bottom panels show the Spotlight shapes as icons; the names stay as tooltips. */
+@media (max-width: 905px) {
+  .tb-row--options .tb-group[aria-label='Spotlight shape'] .tb-chip {
+    min-width: 34px;
+    justify-content: center;
+    padding: 0 8px;
+  }
+
+  .tb-row--options .tb-group[aria-label='Spotlight shape'] .tb-chip span {
+    display: none;
+  }
 }
 
 .tb-chip[disabled] {

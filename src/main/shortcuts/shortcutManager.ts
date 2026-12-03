@@ -9,12 +9,13 @@ import {
 } from '../../shared/shortcuts'
 import { log } from '../logger'
 import { saveAnnotationScreenshot, toggleAnnotationInteractive } from '../windows/overlay'
+import { ShortcutSuspensionOwners } from './suspensionOwners'
 
 let target: WebContents | undefined
 let registered: string[] = []
 let failures: ShortcutFailure[] = []
 let current: ShortcutsConfig | undefined
-let suspended = false
+const suspensionOwners = new ShortcutSuspensionOwners()
 
 /** The main window renderer receives start/stop and pause/resume requests. */
 export function setShortcutTarget(contents: WebContents): void {
@@ -61,7 +62,7 @@ export function applyShortcuts(config: ShortcutsConfig): ShortcutFailure[] {
   unregisterAll()
   current = config
   failures = []
-  if (suspended) return failures
+  if (suspensionOwners.suspended) return failures
 
   const duplicateActions = new Set(
     findDuplicates(config).flatMap((group) => group.actions.slice(1))
@@ -100,11 +101,13 @@ export function getShortcutFailures(): ShortcutFailure[] {
   return failures
 }
 
-/** Temporarily frees all shortcuts, so the settings screen can capture key presses. */
-export function suspendShortcuts(value: boolean): void {
-  if (suspended === value) return
-  suspended = value
-  if (value) {
+/**
+ * Temporarily frees all shortcuts for one renderer. Overlapping owners are reference-counted by
+ * WebContents id, so leaving one search/input cannot re-enable shortcuts under another.
+ */
+export function suspendShortcuts(ownerId: number, value: boolean): void {
+  if (!suspensionOwners.set(ownerId, value)) return
+  if (suspensionOwners.suspended) {
     unregisterAll()
     failures = []
   } else if (current) {
@@ -113,5 +116,6 @@ export function suspendShortcuts(value: boolean): void {
 }
 
 export function unregisterShortcuts(): void {
+  suspensionOwners.clear()
   unregisterAll()
 }

@@ -37,6 +37,7 @@ const state = vi.hoisted(() => ({
     }
   ],
   nextId: 1,
+  captureCalls: 0,
   screenHandlers: new Map<string, (...args: unknown[]) => void>()
 }))
 
@@ -108,7 +109,12 @@ vi.mock('electron', () => {
   return {
     app: { getPath: () => '/tmp' },
     BrowserWindow,
-    desktopCapturer: { getSources: vi.fn() },
+    desktopCapturer: {
+      getSources: vi.fn(async () => {
+        state.captureCalls++
+        return []
+      })
+    },
     nativeTheme: { themeSource: 'dark' },
     screen: {
       getAllDisplays: () => state.displays,
@@ -143,6 +149,8 @@ import {
   isAnnotationCanvasSender,
   isAnnotationToolbarSender,
   openAnnotationOverlay,
+  reportOverlayRenderState,
+  saveAnnotationScreenshot,
   setAnnotationInteractive,
   toggleAnnotationInteractive
 } from '../src/main/windows/overlay'
@@ -173,6 +181,7 @@ describe('annotation overlay main process', () => {
     closeAnnotationOverlay()
     state.windows.length = 0
     state.logs.length = 0
+    state.captureCalls = 0
     state.screenHandlers.clear()
   })
 
@@ -237,6 +246,44 @@ describe('annotation overlay main process', () => {
     forwardOverlayCommand({ type: 'stamp', stamp: 'star' })
     forwardOverlayCommand({ type: 'undo' })
     expect(win.ignoreMouse.length).toBe(before)
+  })
+
+  it('waits for the matching fresh-render acknowledgement before starting a PNG capture', async () => {
+    await open()
+    forwardOverlayCommand({ type: 'stamp', stamp: 'icon:001_document' })
+    const win = canvas()
+    win.sent.length = 0
+    const save = saveAnnotationScreenshot()
+    await Promise.resolve()
+    expect(state.captureCalls).toBe(0)
+    const request = win.sent.find(([channel]) => channel === IPC_CHANNELS.overlayRenderRequested)
+    const requestId = request?.[1] as number
+    expect(requestId).toBeGreaterThan(0)
+
+    // A delayed acknowledgement from an older request cannot open the gate.
+    reportOverlayRenderState({ pendingAssets: 0, requestId: requestId + 1 })
+    await Promise.resolve()
+    expect(state.captureCalls).toBe(0)
+
+    reportOverlayRenderState({ pendingAssets: 0, requestId })
+    await expect(save).rejects.toThrow(/screen could not be captured/i)
+    expect(state.captureCalls).toBe(1)
+  })
+
+  it('coalesces overlapping screenshot requests into one render handshake and capture', async () => {
+    await open()
+    const win = canvas()
+    win.sent.length = 0
+    const first = saveAnnotationScreenshot()
+    const second = saveAnnotationScreenshot()
+    expect(second).toBe(first)
+    await Promise.resolve()
+    const requests = win.sent.filter(([channel]) => channel === IPC_CHANNELS.overlayRenderRequested)
+    expect(requests).toHaveLength(1)
+    reportOverlayRenderState({ pendingAssets: 0, requestId: requests[0][1] as number })
+    const results = await Promise.allSettled([first, second])
+    expect(results.every((result) => result.status === 'rejected')).toBe(true)
+    expect(state.captureCalls).toBe(1)
   })
 
   it('keeps the mouse setting when the recorded display changes', async () => {

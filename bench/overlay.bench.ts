@@ -9,6 +9,7 @@ import {
 } from '../src/renderer/src/overlay/annotationModel'
 import { oldAnnotationBounds, oldHitTest, oldTopmostAt } from '../tests/helpers/oldHitTest'
 import { randomAnnotation, rng } from '../tests/helpers/randomAnnotations'
+import { drawAnnotation } from '../src/renderer/src/overlay/drawing'
 
 const rand = rng(42)
 const pen: Annotation = {
@@ -17,6 +18,24 @@ const pen: Annotation = {
   color: '#f00',
   width: 4,
   points: Array.from({ length: 5000 }, (_, i) => ({ x: i * 0.2, y: 500 + Math.sin(i / 50) * 100 }))
+}
+const drawContext = new Proxy(
+  {},
+  { get: () => () => undefined, set: () => true }
+) as unknown as CanvasRenderingContext2D
+const framePoints = pen.points.slice(0, 1200)
+function redrawGrowingStroke(): void {
+  for (let end = 20; end <= framePoints.length; end += 20) {
+    drawAnnotation(drawContext, { ...pen, points: framePoints.slice(0, end) })
+  }
+}
+function drawIncrementalStroke(): void {
+  let previous = framePoints[0]
+  for (let end = 20; end <= framePoints.length; end += 20) {
+    const batch = [previous, ...framePoints.slice(end - 20, end)]
+    drawAnnotation(drawContext, { ...pen, points: batch })
+    previous = batch[batch.length - 1]
+  }
 }
 const ellipse: Annotation = {
   id: 'el',
@@ -64,6 +83,7 @@ function measure(fn: () => void): number {
 }
 
 const cases: [string, () => void, () => void][] = [
+  ['1200-point pen over 60 frames', redrawGrowingStroke, drawIncrementalStroke],
   [
     'hitTest 5000-pt pen, far miss',
     () => void oldHitTest(pen, miss, 8),

@@ -18,6 +18,7 @@ import type {
   MicState,
   OverlayCommand,
   OverlayHistoryState,
+  OverlayRenderState,
   PanelLayout
 } from '../../shared/ipc-schemas'
 import { screenshotFileName } from '../screenshotName'
@@ -26,6 +27,8 @@ import { getTheme, registerThemedWindow } from '../theme'
 import { themeArgument, themeBackground } from '../../shared/theme'
 import { startCursorHook, stopCursorHook } from '../cursorHook'
 import {
+  CURSOR_IDLE_POLL_MS,
+  CURSOR_POLL_MS,
   displayChangeAction,
   isPointInRect,
   nextCursorPollDelay,
@@ -78,9 +81,15 @@ let toolbarWindow: BrowserWindow | undefined
 let recordingOwner: WebContents | undefined
 let overlayDisplay: Display | undefined
 let screenshotDir: string | undefined
+let screenshotPromise: Promise<string> | undefined
 let interactive = true
 /** True after a command was dropped because the canvas is missing, so that is logged once per session. */
 let droppedCommandLogged = false
+let nextRenderRequestId = 0
+const renderReadyWaiters = new Map<
+  number,
+  { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
+>()
 let panelDock: PanelDock = DEFAULT_DOCK
 let panelExpanded = false
 /** Round layout: the panel is shrunk to a dot. The popover is closed while it is. */
@@ -121,6 +130,16 @@ function stopCursorFeed(): void {
  */
 function startCursorFeed(): void {
   stopCursorFeed()
+  log(
+    'info',
+    `Cursor performance: ${CURSOR_POLL_MS} ms moving / ${CURSOR_IDLE_POLL_MS} ms idle polling, changed samples only; overlay paints on requestAnimationFrame`
+  )
+  if (process.platform === 'win32') {
+    log(
+      'info',
+      'Windows proof: verify cursor smoothness and Capture performance FPS lines on this machine'
+    )
+  }
   let lastMoveAt = Date.now()
   const poll = (): void => {
     cursorTimer = undefined
@@ -528,6 +547,11 @@ export async function openAnnotationOverlay(
   screenshotDir = saveDir
   interactive = true
   droppedCommandLogged = false
+  for (const [requestId, waiter] of renderReadyWaiters) {
+    clearTimeout(waiter.timer)
+    waiter.reject(new Error('The annotation canvas restarted before rendering finished'))
+    renderReadyWaiters.delete(requestId)
+  }
   const errors: string[] = []
 
   try {
@@ -611,6 +635,36 @@ export function forwardOverlayCommand(command: OverlayCommand): boolean {
   return true
 }
 
+/** Canvas acknowledgement after a requested SVG set has painted into the cached layer. */
+export function reportOverlayRenderState(state: OverlayRenderState): boolean {
+  if (state.pendingAssets === 0 && state.requestId !== undefined) {
+    const waiter = renderReadyWaiters.get(state.requestId)
+    if (waiter) {
+      clearTimeout(waiter.timer)
+      renderReadyWaiters.delete(state.requestId)
+      waiter.resolve()
+    }
+  }
+  return true
+}
+
+/** Requests a fresh canvas render immediately before desktopCapturer takes the PNG. */
+async function waitForFreshAssetRender(timeoutMs = 5000): Promise<number> {
+  if (!isAlive(canvasWindow)) throw new Error('Annotation canvas is not running')
+  const requestId = ++nextRenderRequestId
+  const started = Date.now()
+  const ready = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      renderReadyWaiters.delete(requestId)
+      reject(new Error('The stamp images are still loading; try Save again'))
+    }, timeoutMs)
+    renderReadyWaiters.set(requestId, { resolve, reject, timer })
+  })
+  canvasWindow.webContents.send(IPC_CHANNELS.overlayRenderRequested, requestId)
+  await ready
+  return Date.now() - started
+}
+
 /** Canvas to toolbar. */
 export function forwardOverlayHistory(state: OverlayHistoryState): boolean {
   if (!isAlive(toolbarWindow)) return false
@@ -650,13 +704,13 @@ async function writeScreenshot(png: Buffer): Promise<string> {
   throw lastError instanceof Error ? lastError : new Error('Could not write the screenshot')
 }
 
-/**
- * Captures the annotated display at full pixel size. The toolbar is excluded by content
- * protection, the canvas window (with the drawings) is included.
- */
-export async function saveAnnotationScreenshot(): Promise<string> {
+async function captureAnnotationScreenshot(): Promise<string> {
   const display = overlayDisplay
   if (!display) throw new Error('Annotation overlay is not running')
+  const waitedMs = await waitForFreshAssetRender()
+  if (waitedMs > 0) {
+    log('info', `Stamp PNG readiness: waited ${waitedMs} ms for the canvas bitmap to paint`)
+  }
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
     thumbnailSize: {
@@ -670,6 +724,17 @@ export async function saveAnnotationScreenshot(): Promise<string> {
     (sources.length === 1 ? sources[0] : undefined)
   if (!source || source.thumbnail.isEmpty()) throw new Error('The screen could not be captured')
   return writeScreenshot(source.thumbnail.toPNG())
+}
+
+/**
+ * Captures the annotated display at full pixel size. Concurrent toolbar/shortcut clicks share one
+ * capture, so an older render handshake is never abandoned by a newer request.
+ */
+export function saveAnnotationScreenshot(): Promise<string> {
+  screenshotPromise ??= captureAnnotationScreenshot().finally(() => {
+    screenshotPromise = undefined
+  })
+  return screenshotPromise
 }
 
 function keepPanelOnScreen(): void {
@@ -762,6 +827,11 @@ export function closeAnnotationOverlay(): void {
   canvasWindow = undefined
   toolbarWindow = undefined
   interactive = true
+  for (const [requestId, waiter] of renderReadyWaiters) {
+    clearTimeout(waiter.timer)
+    waiter.reject(new Error('The annotation canvas closed before rendering finished'))
+    renderReadyWaiters.delete(requestId)
+  }
   for (const win of windows) {
     if (isAlive(win)) win.destroy()
   }

@@ -23,6 +23,7 @@ import type {
   OverlayCursor,
   OverlayClick,
   OverlayHistoryState,
+  OverlayRenderState,
   OverlaySaveScreenshotOutput,
   MicCommand,
   MicState,
@@ -101,6 +102,14 @@ const api = {
   },
   overlayReportHistory: (state: OverlayHistoryState): Promise<boolean> =>
     ipcRenderer.invoke(IPC_CHANNELS.overlayReportHistory, state),
+  overlayReportRenderState: (state: OverlayRenderState): Promise<boolean> =>
+    ipcRenderer.invoke(IPC_CHANNELS.overlayReportRenderState, state),
+  onOverlayRenderRequested: (callback: (requestId: number) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, requestId: number): void =>
+      callback(requestId)
+    ipcRenderer.on(IPC_CHANNELS.overlayRenderRequested, listener)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.overlayRenderRequested, listener)
+  },
   onOverlayHistoryChanged: (callback: (state: OverlayHistoryState) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: OverlayHistoryState): void =>
       callback(state)
